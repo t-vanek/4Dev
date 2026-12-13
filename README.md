@@ -11,9 +11,7 @@
   <a href="PATCHNOTES.md">Přehled změn</a>
 </p>
 
-4Dev umožňuje provozovat 4Story na vlastním počítači s modernizovaným klientem a pěti servery v .NET.
-[Cílem projektu](Gameforge/target.json) je obnovit obsah Gameforge CZ od verze 5.0. Na obnově se stále pracuje.
-Podrobnosti najdete v [přehledu obnovy](Gameforge/baseline-readiness.json), [seznamu chybějícího obsahu](Gameforge/content-gaps/report.html) a [původních výsledcích importu a testů](https://github.com/t-vanek/4Dev/blob/1106335b45ba26b0d9ff79e56254e52e2e1fef19/README.md).
+Cílem projektu 4Dev je zpřístupnit hru 4Story komunitě. Díky modernizovanému klientovi a pěti serverům v .NET si můžete hru spustit na vlastním počítači.
 
 ## Rychlé spuštění ve Windows
 

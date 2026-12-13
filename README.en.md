@@ -11,9 +11,7 @@
   <a href="PATCHNOTES.en.md">Release notes</a>
 </p>
 
-4Dev is a self-hosted 4Story project with a modernized client and five .NET servers.
-The [content target](Gameforge/target.json) is Gameforge CZ 5.0 and later. Work is still in progress.
-See the [restoration status](Gameforge/baseline-readiness.json), [known gaps](Gameforge/content-gaps/report.html) and [earlier import and test results](https://github.com/t-vanek/4Dev/blob/1106335b45ba26b0d9ff79e56254e52e2e1fef19/README.md).
+4Dev aims to make 4Story accessible to the community. With the modernized client and five .NET servers, you can run the game on your own PC.
 
 ## Quick start on Windows
 
