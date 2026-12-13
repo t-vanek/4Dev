@@ -12090,87 +12090,13 @@ int CTClientGame::OnGM_CUSTOMCLOAK_APPLY()
 
 int CTClientGame::OnGM_GSKILL_RENEW_YES()
 {
-
-
-
-
-
-
-
 	if (!m_dwCmdParam)
 		return TERR_NONE;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-	BYTE Action = GS_RENEW;
-	WORD wParam[] = { (WORD) m_dwCmdParam };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 	if (m_pSESSION)
-		m_pSESSION->SendCS_GUILDSKILLACTION_REQ(Action, wParam);
-
-
-
-
-
+		m_pSESSION->SendCS_GUILDSKILLACTION_REQ(GS_RENEW, static_cast<WORD>(m_dwCmdParam));
 
 	m_pMainWnd->CloseMessageBox();
-
 	return TERR_NONE;
 }
 

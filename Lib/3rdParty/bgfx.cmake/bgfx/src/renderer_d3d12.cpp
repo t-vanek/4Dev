@@ -7,6 +7,7 @@
 
 #if BGFX_CONFIG_RENDERER_DIRECT3D12
 #	include "renderer_d3d12.h"
+#	include <bgfx/tclient_upload.h>
 #	include "video_d3d12.h"
 #	include <bx/pixelformat.h>
 
@@ -24,6 +25,16 @@ PFN_PIX_EVENTS_REPLACE_BLOCK bgfx_PIXEventsReplaceBlock;
 
 namespace bgfx { namespace d3d12
 {
+	// Measure time on the submission thread, including waits separately.
+	struct TClientTimer
+	{
+		int64_t& ticks;
+		int64_t start;
+		explicit TClientTimer(int64_t& _ticks)
+			: ticks(_ticks), start(tclientUploads().trace ? bx::getHPCounter() : 0) {}
+		~TClientTimer() { if (start) ticks += bx::getHPCounter() - start; }
+	};
+
 	static char s_viewName[BGFX_CONFIG_MAX_VIEWS][BGFX_CONFIG_MAX_VIEW_NAME];
 
 	inline void setViewType(ViewId _view, const bx::StringView _str)
@@ -4132,6 +4143,7 @@ namespace bgfx { namespace d3d12
 					desc.CachedPSO.pCachedBlob           = reader.getDataPtr();
 					desc.CachedPSO.CachedBlobSizeInBytes = (size_t)reader.remaining();
 
+					TClientTimer pipelineTimer(tclientUploads().pipeline);
 					HRESULT hr = m_device->CreateGraphicsPipelineState(&desc
 									, IID_ID3D12PipelineState
 									, (void**)&pso
@@ -4146,6 +4158,7 @@ namespace bgfx { namespace d3d12
 
 			if (NULL == pso)
 			{
+				TClientTimer pipelineTimer(tclientUploads().pipeline);
 				DX_CHECK(m_device->CreateGraphicsPipelineState(&desc
 					, IID_ID3D12PipelineState
 					, (void**)&pso
@@ -5303,9 +5316,80 @@ namespace bgfx { namespace d3d12
 		m_pipelineStatsReadBack->Map(0, &range, (void**)&m_pipelineStats);
 	}
 
+#if BX_PLATFORM_WINDOWS
+	CommandQueueD3D12::UploadPage* CommandQueueD3D12::allocTextureUpload(uint64_t _size, uint64_t& _offset)
+	{
+		constexpr uint32_t capacity = 2u << 20;
+		// The initial fence value (zero) is already signaled at queue creation.
+		if (0 == m_currentFence || 0 == _size || _size > capacity)
+			return NULL;
+
+		UploadPage* freePage = NULL;
+		for (UploadPage& page : m_uploadPages)
+		{
+			if (page.owner == m_control.m_current && _size <= capacity - page.used)
+			{
+				freePage = &page;
+				break;
+			}
+			if (UINT32_MAX == page.owner && (NULL == freePage || NULL == freePage->buffer))
+				freePage = &page;
+		}
+		// Retirement can lag behind GPU completion by multiple submissions.
+		// Never wait for space. Only reclaim a fully signaled earlier list.
+		if (NULL == freePage && tclientUploads().smooth)
+		{
+			const uint64_t completed = m_fence->GetCompletedValue();
+			if (UINT64_MAX != completed)
+				for (UploadPage& page : m_uploadPages)
+					if (page.fence < m_currentFence && page.fence <= completed)
+					{
+						page.used = 0;
+						freePage = &page;
+						break;
+					}
+		}
+		if (NULL == freePage)
+			return NULL;
+
+		if (NULL == freePage->buffer)
+		{
+			ID3D12Resource* buffer = createCommittedResource(s_renderD3D12->m_device, HeapProperty::Upload, capacity);
+			if (NULL == buffer)
+				return NULL;
+			D3D12_RANGE noRead = { 0, 0 };
+			if (FAILED(buffer->Map(0, &noRead, (void**)&freePage->mapped)))
+			{
+				DX_RELEASE(buffer, 0);
+				return NULL;
+			}
+			freePage->buffer = buffer;
+			++tclientUploads().pages;
+		}
+
+		freePage->owner = m_control.m_current;
+		freePage->fence = m_currentFence;
+		_offset = freePage->used;
+		freePage->used += bx::alignUp(uint32_t(_size), uint32_t(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT));
+		return freePage;
+	}
+#endif
+
 	void CommandQueueD3D12::shutdown()
 	{
 		finish(UINT64_MAX, true);
+
+#if BX_PLATFORM_WINDOWS
+		for (UploadPage& page : m_uploadPages)
+		{
+			if (NULL != page.buffer)
+			{
+				page.buffer->Unmap(0, NULL);
+				DX_RELEASE(page.buffer, 0);
+				page = UploadPage{};
+			}
+		}
+#endif
 
 		for (uint32_t ii = 0; ii < kMaxCommandLists; ++ii)
 		{
@@ -5347,6 +5431,10 @@ namespace bgfx { namespace d3d12
 			consume();
 		}
 
+#if BX_PLATFORM_WINDOWS
+		m_geometryBudget = 8u << 20;
+		m_smallGeometryBudget = 8u << 20;
+#endif
 		CommandList& commandList = m_commandList[m_control.m_current];
 		DX_CHECK(commandList.m_commandAllocator->Reset() );
 		DX_CHECK(commandList.m_commandList->Reset(commandList.m_commandAllocator, NULL) );
@@ -5360,6 +5448,7 @@ namespace bgfx { namespace d3d12
 
 	uint64_t CommandQueueD3D12::kick()
 	{
+		TClientTimer timer(tclientUploads().queue);
 		const uint32_t currentIdx = m_control.m_current;
 		CommandList& commandList = m_commandList[currentIdx];
 
@@ -5461,7 +5550,12 @@ namespace bgfx { namespace d3d12
 #if BX_PLATFORM_LINUX
 		BX_UNUSED(commandList, _ms);
 #else
-		if (WAIT_OBJECT_0 == WaitForSingleObject(commandList.m_event, _ms) )
+		DWORD waitResult;
+		{
+			TClientTimer timer(tclientUploads().fenceWait);
+			waitResult = WaitForSingleObject(commandList.m_event, _ms);
+		}
+		if (WAIT_OBJECT_0 == waitResult)
 		{
 			CloseHandle(commandList.m_event);
 			commandList.m_event = NULL;
@@ -5478,7 +5572,19 @@ namespace bgfx { namespace d3d12
 				m_commandQueue->Wait(m_fence, m_completedFence);
 			}
 
+#if BX_PLATFORM_WINDOWS
+			for (UploadPage& page : m_uploadPages)
+			{
+				if (page.owner == m_control.m_read)
+				{
+					page.owner = UINT32_MAX;
+					page.used = 0;
+				}
+			}
+#endif
+			TClientTimer retireTimer(tclientUploads().releases);
 			ResourceArray& ra = m_release[m_control.m_read];
+			tclientUploads().releasedResources += uint32_t(ra.size());
 			for (ResourceArray::iterator it = ra.begin(), itEnd = ra.end(); it != itEnd; ++it)
 			{
 				DX_RELEASE(*it, 0);
@@ -6128,7 +6234,11 @@ namespace bgfx { namespace d3d12
 		ID3D12Device* device = s_renderD3D12->m_device;
 		ID3D12GraphicsCommandList* commandList = s_renderD3D12->m_commandList;
 
-		m_ptr   = createCommittedResource(device, HeapProperty::Default, _size, D3D12_RESOURCE_FLAGS(flags) );
+		{
+			TClientTimer timer(tclientUploads().bufferCreation);
+			++tclientUploads().bufferCreates;
+			m_ptr = createCommittedResource(device, HeapProperty::Default, _size, D3D12_RESOURCE_FLAGS(flags) );
+		}
 		m_gpuVA = m_ptr->GetGPUVirtualAddress();
 		setState(commandList, drawIndirect
 			? D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT
@@ -6143,20 +6253,48 @@ namespace bgfx { namespace d3d12
 
 	void BufferD3D12::update(ID3D12GraphicsCommandList* _commandList, uint32_t _offset, uint32_t _size, void* _data, bool /*_discard*/)
 	{
-		ID3D12Resource* staging = createCommittedResource(s_renderD3D12->m_device, HeapProperty::Upload, _size);
-		uint8_t* data;
-
-		D3D12_RANGE readRange = { 0, 0 };
-		DX_CHECK(staging->Map(0, &readRange, (void**)&data) );
-		bx::memCopy(data, _data, _size);
-		D3D12_RANGE writeRange = { 0, _size };
-		staging->Unmap(0, &writeRange);
-
+		auto& stats = tclientUploads();
+		TClientTimer timer(stats.buffers);
+		++stats.bufferCopies;
+		stats.maxBufferBytes = bx::max(stats.maxBufferBytes, _size);
 		D3D12_RESOURCE_STATES state = setState(_commandList, D3D12_RESOURCE_STATE_COPY_DEST);
-		_commandList->CopyBufferRegion(m_ptr, _offset, staging, 0, _size);
+		uint32_t copied = 0;
+#if BX_PLATFORM_WINDOWS
+		// Copy large buffers in page-sized ranges. All writes are in the same
+		// command list; keep COPY_DEST until the entire range is recorded.
+		// Reserve space for the hundreds of small buffers uploaded after
+		// large terrain meshes. Keep the same budget for all chunks of a copy.
+		auto& cmd = s_renderD3D12->m_cmd;
+		auto& budget = _size <= (256u << 10) ? cmd.m_smallGeometryBudget : cmd.m_geometryBudget;
+		while (stats.smooth && copied < _size && _size - copied <= budget)
+		{
+			const uint32_t size = bx::min(_size - copied, 2u << 20);
+			uint64_t offset = 0;
+			auto* page = cmd.allocTextureUpload(size, offset);
+			if (NULL == page)
+				break;
+			bx::memCopy(page->mapped + offset, (const uint8_t*)_data + copied, size);
+			_commandList->CopyBufferRegion(m_ptr, uint64_t(_offset) + copied, page->buffer, offset, size);
+			budget -= bx::alignUp(size, uint32_t(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT));
+			copied += size;
+		}
+#endif
+		if (copied < _size)
+		{
+			const uint32_t remaining = _size - copied;
+			ID3D12Resource* staging = createCommittedResource(s_renderD3D12->m_device, HeapProperty::Upload, remaining);
+			uint8_t* data;
+			D3D12_RANGE readRange = { 0, 0 };
+			DX_CHECK(staging->Map(0, &readRange, (void**)&data) );
+			bx::memCopy(data, (const uint8_t*)_data + copied, remaining);
+			D3D12_RANGE writeRange = { 0, remaining };
+			staging->Unmap(0, &writeRange);
+			_commandList->CopyBufferRegion(m_ptr, uint64_t(_offset) + copied, staging, 0, remaining);
+			s_renderD3D12->m_cmd.release(staging);
+		}
+		else if (copied)
+			++stats.pooledBuffers;
 		setState(_commandList, state);
-
-		s_renderD3D12->m_cmd.release(staging);
 	}
 
 	void BufferD3D12::destroy()
@@ -6505,6 +6643,8 @@ namespace bgfx { namespace d3d12
 
 	void* TextureD3D12::create(const Memory* _mem, uint64_t _flags, uint8_t _skip, uint64_t _external)
 	{
+		TClientTimer timer(tclientUploads().textures);
+		++tclientUploads().textureCreates;
 		m_srvHandle.ptr = 0;
 
 		bimg::ImageContainer imageContainer;
@@ -7169,6 +7309,7 @@ namespace bgfx { namespace d3d12
 
 	void TextureD3D12::update(ID3D12GraphicsCommandList* _commandList, uint8_t _side, uint8_t _mip, const Rect& _rect, uint16_t _z, uint16_t _depth, uint16_t _pitch, const Memory* _mem)
 	{
+		TClientTimer timer(tclientUploads().copies);
 		if (0 != (m_flags & BGFX_TEXTURE_INTERNAL_VIDEO_DECODE_DST) )
 		{
 			BX_ASSERT(_mem->size >= sizeof(VideoDecoderFrame)
@@ -7275,11 +7416,33 @@ namespace bgfx { namespace d3d12
 
 		const uint32_t rowPitch = layout.Footprint.RowPitch;
 
-		ID3D12Resource* staging = createCommittedResource(s_renderD3D12->m_device, HeapProperty::Upload, totalBytes);
+		ID3D12Resource* staging = NULL;
 		uint8_t* dstData;
-
-		D3D12_RANGE readRange = { 0, 0 };
-		DX_CHECK(staging->Map(0, &readRange, (void**)&dstData) );
+		bool pooled = false;
+#if BX_PLATFORM_WINDOWS
+		auto& stats = tclientUploads();
+		stats.bytes += totalBytes;
+		uint64_t offset = 0;
+		if (stats.enabled)
+		{
+			if (auto* page = s_renderD3D12->m_cmd.allocTextureUpload(totalBytes, offset))
+			{
+				layout.Offset += offset;
+				staging = page->buffer;
+				dstData = page->mapped + offset;
+				pooled = true;
+				++stats.pooled;
+			}
+		}
+		if (!pooled)
+			++stats.dedicated;
+#endif
+		if (!pooled)
+		{
+			staging = createCommittedResource(s_renderD3D12->m_device, HeapProperty::Upload, totalBytes);
+			D3D12_RANGE readRange = { 0, 0 };
+			DX_CHECK(staging->Map(0, &readRange, (void**)&dstData) );
+		}
 
 		const uint32_t dstSlicePitch = rowPitch  * numRows;
 		const uint32_t srcSlicePitch = copyPitch * numRows;
@@ -7295,8 +7458,11 @@ namespace bgfx { namespace d3d12
 			bx::free(g_allocator, temp);
 		}
 
-		D3D12_RANGE writeRange = { 0, size_t(totalBytes) };
-		staging->Unmap(0, &writeRange);
+		if (!pooled)
+		{
+			D3D12_RANGE writeRange = { 0, size_t(totalBytes) };
+			staging->Unmap(0, &writeRange);
+		}
 
 		D3D12_TEXTURE_COPY_LOCATION dst = { m_ptr,   D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {        } };
 		dst.SubresourceIndex = subres;
@@ -7305,7 +7471,8 @@ namespace bgfx { namespace d3d12
 
 		setState(_commandList, state);
 
-		s_renderD3D12->m_cmd.release(staging);
+		if (!pooled)
+			s_renderD3D12->m_cmd.release(staging);
 	}
 
 	void TextureD3D12::resolve(ID3D12GraphicsCommandList* _commandList, uint8_t _resolve, uint32_t _layer, uint32_t _numLayers, uint32_t _mip)
@@ -8078,13 +8245,18 @@ namespace bgfx { namespace d3d12
 	{
 		if (m_needPresent)
 		{
-			HRESULT hr = m_swapChain->Present(_syncInterval, _flags);
+			HRESULT hr;
+			{
+				TClientTimer timer(tclientUploads().present);
+				hr = m_swapChain->Present(_syncInterval, _flags);
+			}
 			hr = !isLost(hr) ? S_OK : hr;
 			m_needPresent = false;
 
 #if !BX_PLATFORM_LINUX
 			if (NULL != m_frameLatencyWaitableObject)
 			{
+				TClientTimer timer(tclientUploads().latency);
 				WaitForSingleObjectEx( (HANDLE)m_frameLatencyWaitableObject, 1000, TRUE);
 			}
 #endif // !BX_PLATFORM_LINUX

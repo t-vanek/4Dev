@@ -1,49 +1,153 @@
 # Building the client with CMake
 
-`Client/CMakeLists.txt` builds the same six projects as `TClient.sln` (TClient, Engine Lib, TChart,
-TCML, TComp, HwidLib) with the same Release|Win32 flags. The resulting `TClient.exe` matches the
-MSBuild one (same objects, same link options, same manifest). `TClient.sln` still works and is
-unchanged.
+The Windows default in `Client/build.ps1` is `clang-nod3d9-x64` (Release). SDL3 handles
+the window and input. Only bgfx renders the game. D3D11 and D3D12 remain available.
 
 ## Requirements
 
-Visual Studio 2026 (or its Build Tools) with Desktop development with C++, x86/x64 tools and the
-Windows 11 SDK (10.0.26100). The CMake client uses its own window layer and SDK resource headers,
-so it does not require MFC.
+Install Visual Studio with Desktop development with C++, the Windows SDK, CMake tools
+and the C++ Clang compiler including clang-cl, lld-link and llvm-readobj. Import the
+repository's `.vsconfig` in Visual Studio Installer. No June 2010 DirectX SDK is needed
+for the default build. The legacy solution and the other Windows presets remain available.
 
-The repo-root `.vsconfig` lists exactly these components: in the Visual Studio Installer, use
-*More > Import configuration* and pick it (Visual Studio also offers to install them when it opens
-the repo). ATL is there for the servers.
-
-CMake and Ninja come with Visual Studio. Everything else (DirectX 9 SDK, zlib, HShield) is in
-`Lib/3rdParty`.
-
-## Build
+## Build and run from the repository root
 
 ```powershell
-.\Client\build.ps1            # Ninja + MSVC x86 -> build\msvc-x86\bin\TClient.exe
-.\Client\build.ps1 -Deploy    # also copies TClient.exe into Game\
-.\Client\build.ps1 -Clean     # from scratch
+.\Client\build.ps1           # build and verify without deploying
+.\Client\build.ps1 -Deploy   # also stage Game\x64\TClient.exe
+cd Game
+.\x64\TClient.exe 127.0.0.1 4816
 ```
 
-`build.ps1` enters the x86 developer environment itself and temporarily uses UTF-8 console output
-so Ninja tracks header dependencies on localized Visual Studio installations. When upgrading a
-build created with a different console encoding, run once with `-Clean` to regenerate dependencies.
-From an existing x86 developer prompt:
+The script selects the developer shell and temporarily uses UTF-8 output for Ninja.
+The default build writes to `build\clang-nod3d9-x64\bin`. The VerifyClient target
+checks AMD64, PE32+, imports and legacy D3D9 loader strings before deployment.
+In a configured x64 developer shell, the equivalent build from `Client` is
 
 ```powershell
-cd Client
-cmake --preset msvc-x86
-cmake --build --preset msvc-x86
+cmake --preset clang-nod3d9-x64 -DTCLIENT_DEPLOY_TO_GAME=OFF
+cmake --build --preset clang-nod3d9-x64
 ```
 
-Or, without a developer prompt, with the Visual Studio generator (opens in Visual Studio too):
+The launcher reads `exe=x64\TClient.exe` under `[Launcher]` in `Game\config.ini`.
+Keep the working directory at `Game` for data and settings. Do not copy the x86
+`dbghelp.dll` or `GdiPlus.dll` into `Game\x64`. Windows supplies the x64 libraries.
+This build uses the caller's privileges and needs write access to the settings file.
+
+## Measure rendering
+
+The debug overlay and per-view profiling are off by default. To enable them for a
+diagnostic session, set `$env:TCLIENT_BGFX_PROFILE = '1'` before launching the client.
+Use the separate CSV capture for benchmarks. It works with the overlay off, uses
+exclusive file creation and records one row per completed frame interval. A new
+filename is required for every run. Only numeric rendering counters are recorded.
+
+From the repository root, use a short run of at least 20 seconds, then close the game
+normally. Keep the resolution, renderer, camera, scene and window focus consistent.
 
 ```powershell
-cd Client
-cmake --preset vs-x86
-cmake --build --preset vs-x86     # -> build\vs-x86\bin\Release\TClient.exe
+$trace = Join-Path $env:TEMP ("4dev-" + [guid]::NewGuid() + ".csv")
+$env:TCLIENT_FRAME_CSV = $trace
+$env:TCLIENT_BGFX_PROFILE = '0'
+try {
+    Start-Process -FilePath (Resolve-Path .\Game\x64\TClient.exe) -WorkingDirectory (Resolve-Path .\Game) -ArgumentList '127.0.0.1','4816' -Wait
+} finally {
+    Remove-Item Env:TCLIENT_FRAME_CSV, Env:TCLIENT_BGFX_PROFILE -ErrorAction SilentlyContinue
+}
+python .\Client\frame_times.py --start 8 --end 15 $trace
 ```
+
+The Python 3 script accepts multiple CSV paths and groups samples by elapsed time.
+For a gameplay capture, select a window after entering the world. The median and
+nearest-rank p99 are milliseconds between presents. Submit time includes driver
+waits. Texture bindings count calls to bgfx, while UV builds count CPU preparation
+of texture-coordinate uniforms. The failure counter is cumulative since startup.
+
+### World comparison
+
+To measure the same scene twice per pair, add `$env:TCLIENT_WORLD_AB = '1'` before
+the launch above and clear it in the same finally block. Leave the client in the
+foreground and the camera stationary for at least 30 seconds from entering the
+map. Use one client. Close the client normally and run the following command.
+
+```powershell
+python .\Client\world_times.py $trace
+```
+
+Only the gameplay object pass marks a world frame. Period 0 warms up for 4 s,
+then periods 1/3/5 use the reference paths and 2/4/6 the optimized paths for
+4 s each. Period 7 resumes optimized rendering. The first six timed periods of
+the first visit are analyzed. The comparison shares the same binary, common
+bookkeeping and warmed resources. It does not measure a cold map load.
+
+Mean FPS uses elapsed time. The summary shows median per-frame counters except
+for totals and peak failures. Objects time is CPU wall time for the BSP and map
+object passes including lighting. Static objects include vegetation and scenery,
+dynamic objects include actors, and skinned draws may include more than one
+draw per character. Camera hits count reused camera calculations for static
+objects. Direct levels count supplied BGRA upload levels written straight to
+bgfx memory. Compressed uploads keep their previous path. Compare counts and
+timings together, since the world keeps animating during a capture.
+
+### D3D12 texture transfers
+
+Set `$env:TCLIENT_WORLD_AB = 'upload'` instead of `'1'` for this test on D3D12.
+Keep the client in the foreground and run back and forth along the same route
+for a minute. Allow 8 seconds of warmup and six 8-second periods. The title
+contains `[TEREN A/B]`. The same world_times.py command reads both capture types.
+This mode leaves the earlier camera, skeleton and decoding changes on in every
+period. Odd periods use the original staging allocations and surface blits.
+Even periods enable the transfer pool, small texture reuse, and terrain fast
+paths. Period 7 continues with these optimizations enabled.
+
+Compare frames with similar transfer sizes and copy counts. An upload frame
+has nonzero D3D12 staging bytes, including row padding. Pooled and dedicated
+copies count subresources. New pages are lazy allocations of 2 MiB each, up to
+32 pages (64 MiB). Each command list allows 8 MiB for geometry copies up to
+256 KiB and 8 MiB for larger geometry. Both use the same pages as textures.
+The released_resources column counts resources released from completed command
+lists in the frame. Large transfers and busy pages use dedicated allocations without
+waiting for reuse. Reused textures count small single-level BGRA handles. The
+terrain counter counts eligible equal-size R5G6B5 and A8 surface rectangles in
+both modes. It does not identify a specific asset. The slow-frame threshold
+is 1/60 s. Results include all timed frames, including spikes.
+
+### Profiling long frames on D3D12
+
+Set `$env:TCLIENT_WORLD_AB = 'stalls'` with the CSV settings above for the
+[SPIKY A/B] test. Keep the same route through the world for one minute.
+The warmup lasts 8 seconds. Odd 8-second periods use the earlier implementation,
+even periods add shared staging for geometry, faster page retirement when the
+fence has completed, more reusable texture sizes and terrain index scratch
+storage. Previous texture optimizations stay on. Period 7 leaves the new paths
+on. The normal client uses these paths by default and does not record timings.
+
+```powershell
+python .\Client\world_times.py $trace
+python .\Client\frame_spikes.py $trace --count 10
+```
+
+The second command reports the largest three measured intervals per frame.
+Frame numbers start at one after warmup. Timings are CPU wall times, including
+waits and scheduling delays. They are not GPU execution times. The fence wait
+times waiting on the completion event, present measures the swap chain call,
+and latency measures the separate frame latency wait. Buffer creation and data
+transfers are separate. The submission and game residuals are uninstrumented
+work plus timer rounding. CPU texture upload may be inside the object or UI
+pass and is intentionally excluded from the sum. A missing or interrupted
+period invalidates a comparison.
+
+For a Windows x64 CRT invalid-parameter failure, optionally set
+`TCLIENT_CRT_TRACE` to a new local path before launch. The handler writes only
+64-bit little-endian executable-relative return addresses on that error. Use
+the exact build's PDB for symbolization. The CRT's failure handling is retained.
+
+## Rollback
+
+Run the retained `.\TClient.exe 127.0.0.1 4816` from `Game` or change the launcher's
+`exe` setting back to `TClient.exe`. To rebuild that legacy executable from the repository
+root, run `.\Client\build.ps1 -Preset msvc-x86 -Deploy`. This replaces the root x86
+executable and leaves the separate x64 executable in place. The older build requests elevation.
 
 ## clang-cl
 
@@ -63,10 +167,41 @@ the Linux/macOS port, so keep this preset building. What it requires from the co
 - No temporaries bound to non-const references, no narrowing in `{...}` initializers,
   `&Class::Method` in message maps, no `struct X()` constructors.
 
+## Experimental world graphics (Windows x64, D3D12)
+
+After building with -Deploy, run Client/Merit-grafiku-4.6.cmd from the
+repository with Python 3 on PATH and the local server running. Use the classic
+argument for a comparison run. Each run writes a fresh trace and summary under
+.runtime/graphics. Wait ten seconds in the world, open and close the character
+panel twice and walk the same route. Compare the first opening separately
+from subsequent openings. The panel report uses changes in draw count, skinned
+geometry and views to identify a likely opening. The exact transfer size can
+change with equipment, UI content and incremental preparation.
+
+Set `TCLIENT_RENDERER=D3D12` and `TCLIENT_GRAPHICS=modern` for the process only.
+Unset the second variable to use the standard renderer. Unsupported backends and
+ghost scenes keep the standard path. Login and HUD rendering stay outside the
+world effects. If requested, `TCLIENT_FX_LOG` must point to a new file.
+It records the first and each 120th processed world frame, resolution, submitted
+shadow/water/wind draws and view count at resolve. Use `TCLIENT_FRAME_CSV` for
+frame times and leave `TCLIENT_WORLD_AB` unset for a continuous test.
+
+The two D32F sun views share visible scene geometry, with a 16–20 unit blend
+and a 60–76 unit fade. Off-camera casters are not added. The camera target is
+RGBA16F with sampleable depth. Water reads a separate pre-water snapshot, with
+screen-space reflections and refraction. Wind uses alpha-tested non-colliding
+map props with reviewed foliage materials as candidates. Lighting and SSAO use normals reconstructed from depth.
+Quarter-resolution bloom and FXAA precede the SDR resolve. This does not switch
+the monitor into HDR mode. Rebuild the generated shader header with
+`Client/build-shaderc.ps1 -Compile` after editing the shaders.
+
+For visual QA compare matching routes and camera angles with each profile.
+Check moving shadows near the split, water at screen edges, stationary roots,
+rigid props, sharp text and resize. Compare P99 and long frames as well as mean FPS.
+
 ## Notes
 
-- 32-bit only for now; configuring for x64 stops with an error.
-- The old DirectX SDK include folder must come after the Windows SDK one (its dxgi headers are
+- For legacy presets, the old DirectX SDK include folder must come after the Windows SDK one (its dxgi headers are
   older). `cmake/TClientCommon.cmake` handles that for both generators.
 - Do not add `/Gy-`: `/O2` implies `/Gy`, which `/OPT:REF` needs to drop unused functions
   (without it the exe grows by about 490 KB).

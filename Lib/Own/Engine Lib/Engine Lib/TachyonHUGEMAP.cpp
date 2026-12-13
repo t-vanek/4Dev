@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "TWorldFrame.h"
 
 FLOAT CTachyonHUGEMAP::m_fCullDIST = 192.0f;
 
@@ -970,6 +971,12 @@ void CTachyonHUGEMAP::ResetVB32( CD3DDevice *pDevice,
 								 LPIPOINT pCENTER)
 {
 	MAPDWORD::iterator itTILE;
+	// A terrain block has up to nine points. Keep capacity across thousands
+	// of blocks. A larger topology can still grow the vector safely.
+	VECTORDWORD scratch;
+	const bool reuse = WorldCapture().smooth;
+	if(reuse)
+		scratch.reserve(9);
 
 	m_vDIFFUSEID.clear();
 	m_vDETAILS.clear();
@@ -1115,7 +1122,8 @@ void CTachyonHUGEMAP::ResetVB32( CD3DDevice *pDevice,
 
 			if( nWIDTH > 1 || bREGION != BLANK_REGION )
 			{
-				VECTORDWORD vPOINT;
+				VECTORDWORD local;
+				VECTORDWORD& vPOINT = reuse ? scratch : local;
 				vPOINT.clear();
 
 				for( int j=0; j<INT(pRECT->m_vPOINT.size()); j++)
@@ -1144,7 +1152,8 @@ void CTachyonHUGEMAP::ResetVB32( CD3DDevice *pDevice,
 			{
 				LPBLOCK pRECT = vBLEND[i][j];
 
-				VECTORDWORD vPOINT;
+				VECTORDWORD local;
+				VECTORDWORD& vPOINT = reuse ? scratch : local;
 				vPOINT.clear();
 
 				for( int k=0; k<INT(pRECT->m_vPOINT.size()); k++)
@@ -1178,6 +1187,12 @@ void CTachyonHUGEMAP::ResetVB16( CD3DDevice *pDevice,
 								 LPIPOINT pCENTER)
 {
 	MAPDWORD::iterator itTILE;
+	// A terrain block has up to nine points. Keep capacity across thousands
+	// of blocks. A larger topology can still grow the vector safely.
+	VECTORDWORD scratch;
+	const bool reuse = WorldCapture().smooth;
+	if(reuse)
+		scratch.reserve(9);
 
 	m_vDIFFUSEID.clear();
 	m_vDETAILS.clear();
@@ -1343,7 +1358,8 @@ void CTachyonHUGEMAP::ResetVB16( CD3DDevice *pDevice,
 				int nCellZ = vPOS.m_nY * m_nCellCount / m_nUnitLength - m_nCellZ;
 				BYTE bINDEX = m_bINDEX[nCellZ * 3 + nCellX];
 
-				VECTORDWORD vPOINT;
+				VECTORDWORD local;
+				VECTORDWORD& vPOINT = reuse ? scratch : local;
 				vPOINT.clear();
 
 				for( int j=0; j<INT(pRECT->m_vPOINT.size()); j++)
@@ -1372,7 +1388,8 @@ void CTachyonHUGEMAP::ResetVB16( CD3DDevice *pDevice,
 				{
 					LPBLOCK pRECT = vBLEND[j][i][k];
 
-					VECTORDWORD vPOINT;
+					VECTORDWORD local;
+					VECTORDWORD& vPOINT = reuse ? scratch : local;
 					vPOINT.clear();
 
 					for( int l=0; l<INT(pRECT->m_vPOINT.size()); l++)

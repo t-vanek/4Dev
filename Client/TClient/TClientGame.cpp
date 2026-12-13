@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "TWorldFrame.h"
+#include "TWorldEffects.h"
 #include "Resource.h"
 #include "TClientWnd.h"
 #include "TItemUpDlg.h"
@@ -1365,6 +1367,7 @@ LPTEXTURESET CTClientGame::ImagesToTextures(DWORD dwID, BOOL bResetDevice, CD3DD
 
 HRESULT CTClientGame::Render( DWORD dwTickCount)
 {
+	const auto renderStart = WorldCapture().recording ? TPerfNow() : 0;
 	static DWORD dwPrevTick = GetTickCount();
 	if (GetTickCount() - dwPrevTick >= 1000)
 	{
@@ -1494,6 +1497,15 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 		BeginGHOSTScene();
 	TPERF_LAP("ui ticks");
 
+	auto* fx = WorldEffects();
+	if(fx)
+	{
+		const auto& dir = m_vLIGHT[0].m_Light.Direction;
+		if(CheckGHOSTScene() || !fx->BeginWorldFX(m_pCamera->m_matView, m_pCamera->m_matProjection,
+			m_pCamera->m_vPosition, D3DXVECTOR3(-dir.x,-dir.y,-dir.z)))
+			fx = nullptr;
+	}
+
 	m_pDevice->m_pDevice->SetRenderState( D3DRS_AMBIENT, 0xFFFFFFFF);
 	DisableLIGHT();
 	ResetSCENEConstant();
@@ -1527,11 +1539,19 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 	TPERF_LAP("fog+target+info");
 
 	bIsEXTVisible = m_vMAP.IsEXTVisible(m_pCamera);
+	if(fx)
+	{
+		fx->exterior = bIsEXTVisible && g_TestEnableFOG && fWaterHeight <= m_pCamera->m_vPosition.y;
+		fx->fogColor = m_dwFogCOLOR;
+	}
 	if( GetFarIMAGEOption() && bIsEXTVisible )
 	{
 		m_pDevice->m_pDevice->SetRenderState( D3DRS_AMBIENT, m_dwFogCOLOR);
 		DisableLIGHT();
+		// Horizon geometry uses a second projection with depth writes disabled.
+		if(fx) fx->distant = fx->exterior;
 		RenderTSILHOUETTE();
+		if(fx && fx->distant) fx->EndDistant();
 		m_pDevice->m_pDevice->SetRenderState( D3DRS_AMBIENT, 0xFF000000);
 	}
 	TPERF_LAP("silhouettes");
@@ -1541,6 +1561,7 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 
 
 
+	if(fx) fx->casters = true;
 	RenderBSP();
 	DisableLIGHT();
 	TPERF_LAP("bsp");
@@ -1548,6 +1569,8 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 	if( bIsEXTVisible)
 		m_vMAP.Render(m_pDevice);
 	TPERF_LAP("terrain");
+	auto& capture = WorldCapture();
+	const LONGLONG objectStart = capture.recording ? TPerfNow() : 0;
 
 	CTDynamicBillboard::ClearBUF();
 	SetAmbient(0,0,0);
@@ -1571,6 +1594,12 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 	EnableLIGHT();
 
 	RenderTOBJ( &m_vMAP.m_vTDRAW, dwTickCount, m_bDrawGROUND);
+	if(capture.recording)
+	{
+		capture.frame.inWorld = true;
+		capture.frame.objectTicks += TPerfNow() - objectStart;
+	}
+	if(fx) fx->casters = false;
 	TPERF_LAP("objects");
 	CTDynamicBillboard::UpdateBUF(
 		m_pDevice,
@@ -1591,10 +1620,13 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 
 	CTachyonMesh::BeginGlobalDraw(m_pDevice->m_pDevice);
 
+	if(fx && !m_vMAP.m_mapTWATER.empty())
+		fx->SnapshotWater();
 	m_vMAP.RenderWATER(
 		m_pDevice,
 		m_pCamera);
 
+	if(fx) fx->water = false;
 	m_vMAP.RenderLAVA(
 		m_pDevice,
 		m_pCamera);
@@ -1608,6 +1640,7 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 		m_pCamera,
 		CTClientObjBase::GetCullDIST() / 2.0f);
 	TPERF_LAP("sfx render");
+	if(fx) fx->FinishWorldFX();
 
 	m_pDevice->m_pDevice->SetRenderState( D3DRS_FOGENABLE, FALSE);
 
@@ -1630,6 +1663,7 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 
 	m_vTSCENE_PLAYER.Render(this);
 	TPERF_LAP("numbers+misc");
+	const auto uiStart = capture.recording ? TPerfNow() : 0;
 
 	if(m_bShowUI)
 	{
@@ -1647,6 +1681,20 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 
 	if( SUCCEEDED(hr) && m_vDRAG.m_pIMAGE )
 		hr = m_vDRAG.m_pIMAGE->Render(dwTickCount);
+
+	if(fx && m_bShowUI && SUCCEEDED(hr) && m_vTFRAME[TFRAME_CHARINFO_NEW] &&
+		m_vTFRAME[TFRAME_CHARINFO_INNER] && !m_vTFRAME[TFRAME_CHARINFO_INNER]->IsVisible())
+	{
+		const auto start = capture.recording ? TPerfNow() : 0;
+		static_cast<CTCharNewDlg*>(m_vTFRAME[TFRAME_CHARINFO_NEW])->PreparePanelTile(*fx);
+		if(capture.recording) capture.frame.panelPrepare += TPerfNow() - start;
+	}
+	if(capture.recording)
+	{
+		const auto now = TPerfNow();
+		capture.frame.ui += now - uiStart;
+		capture.frame.game += now - renderStart;
+	}
 	TPERF_LAP("ui render");
 
 	CTClientGuildMark::MReset();
@@ -2640,9 +2688,15 @@ void CTClientGame::RenderTOBJ( LPLISTTOBJBASE pLIST,
 	m_pDevice->m_pDevice->SetTexture( 0, CTClientObjBase::m_pTSHADOW->GetTexture());
 	CTMath::GetUVMatrix( &vUV, &vKEY);
 
+	// A small contact patch bridges the gap from the cascade depth bias.
+	// Keep the original shadow option, ground projection and classic scale.
+	const auto* activeFX = WorldEffects();
+	const bool modern = activeFX && activeFX->casters;
+	if(modern) m_pDevice->m_pDevice->SetRenderState(D3DRS_TEXTUREFACTOR, 0x50000000);
 	for( itTOBJ = pLIST->begin(); itTOBJ != pLIST->end(); itTOBJ++)
 		if((*itTOBJ)->GetDrawShadow())
-			RenderTSQUARE( (*itTOBJ), &vUV, NULL, TOBJSHADOW_SCALE);
+			RenderTSQUARE( (*itTOBJ), &vUV, NULL, modern ? TOBJSHADOW_SCALE * 0.72f : TOBJSHADOW_SCALE);
+	if(modern) m_pDevice->m_pDevice->SetRenderState(D3DRS_TEXTUREFACTOR, 0xC0000000);
 
 	if( m_pTNODEPATH || m_pTNODEPORTAL )
 	{
@@ -2717,17 +2771,20 @@ void CTClientGame::RenderTOBJ( LPLISTTOBJBASE pLIST,
 	CTachyonMesh::BeginGlobalDraw(m_pDevice->m_pDevice);
 	for( itTOBJ = pLIST->begin(); itTOBJ != pLIST->end(); itTOBJ++)
 		if( (*itTOBJ)->m_bDynamicOBJ &&
-			!(*itTOBJ)->m_bLastDraw )
+			!(*itTOBJ)->m_bLastDraw && (!modern || *itTOBJ != m_pMainChar) )
 			RenderTOBJ( *itTOBJ, dwTick);
 	CTachyonMesh::EndGlobalDraw(m_pDevice->m_pDevice);
 
 	CTachyonMesh::BeginGlobalDraw(m_pDevice->m_pDevice);
 	for( itTOBJ = pLIST->begin(); itTOBJ != pLIST->end(); itTOBJ++)
-		if((*itTOBJ)->m_bLastDraw)
+		if((*itTOBJ)->m_bLastDraw && (!modern || *itTOBJ != m_pMainChar))
 			RenderTOBJ( *itTOBJ, dwTick);
 	CTachyonMesh::EndGlobalDraw(m_pDevice->m_pDevice);
 
-	RenderTOBJ( m_pMainChar, dwTick);
+	// PushDrawOBJ also puts the player in a dynamic list. Keep the final
+	// player pass once, including its internal fade/depth handling.
+	if(!modern || pLIST == &m_vMAP.m_vTDRAW)
+		RenderTOBJ( m_pMainChar, dwTick);
 
 	fDepthBias = EXTBIAS_BASE;
 	m_pDevice->m_pDevice->SetRenderState( D3DRS_DEPTHBIAS, *((LPDWORD) &fDepthBias));
@@ -2772,6 +2829,22 @@ void CTClientGame::RenderTOBJ( CTClientObjBase *pTOBJ,
 	}
 	else if(m_bDrawOBJ)
 	{
+		if(WorldCapture().recording)
+		{
+			auto& frame = WorldCapture().frame;
+			++(pTOBJ->m_bDynamicOBJ ? frame.dynamic : frame.fixed);
+		}
+		// Supply a height range for non-interactive props. Only reviewed
+		// foliage materials within the object can actually move.
+		auto* vegetation = WorldEffects();
+		if(vegetation && vegetation->casters && !pTOBJ->m_bDynamicOBJ &&
+			pTOBJ->m_bType == OT_NONE && !pTOBJ->m_bHouseMesh && !pTOBJ->m_dwHouseID &&
+			pTOBJ->m_bCollisionType == TCOLLISION_NONE && pTOBJ->m_fSizeY > 0.05f &&
+			pTOBJ->m_fSizeY < 12.0f)
+		{
+			vegetation->rootY = pTOBJ->GetPosition().y;
+			vegetation->plantHeight = pTOBJ->m_fSizeY;
+		}
 		SetMaterial(pTOBJ);
 
 		if(pTOBJ->m_pTDBB)
@@ -2796,6 +2869,7 @@ void CTClientGame::RenderTOBJ( CTClientObjBase *pTOBJ,
 
 		pTOBJ->Render( m_pDevice, m_pCamera);
 		pTOBJ->m_bZWrite = TRUE;
+		if(vegetation) vegetation->plantHeight = 0;
 
 		if( bHighlight )
 			SetAmbient( 0, 0, 0);

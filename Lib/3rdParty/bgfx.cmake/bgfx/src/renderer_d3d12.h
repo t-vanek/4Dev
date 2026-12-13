@@ -574,6 +574,27 @@ namespace bgfx { namespace d3d12
 	{
 		static constexpr uint32_t kMaxCommandLists = 256;
 
+#if BX_PLATFORM_WINDOWS
+		// Lazy, bounded staging pages. A page is owned by a single command
+		// list until consume() observes completion of that list's fence.
+		struct UploadPage
+		{
+			ID3D12Resource* buffer = NULL;
+			uint8_t* mapped = NULL;
+			uint32_t owner = UINT32_MAX;
+			uint64_t fence = 0;
+			uint32_t used = 0;
+		};
+		// World entry alone streams ~35 MiB of texture subresources. Leave
+		// room for geometry, alignment and pages still in flight (64 MiB cap).
+		UploadPage m_uploadPages[32];
+		// Cap geometry staging per command list. A large mesh at map entry
+		// must not take all the pages just before hundreds of texture copies.
+		uint32_t m_geometryBudget = 0;
+		uint32_t m_smallGeometryBudget = 0;
+		UploadPage* allocTextureUpload(uint64_t _size, uint64_t& _offset);
+#endif
+
 		CommandQueueD3D12()
 			: m_currentFence(0)
 			, m_completedFence(0)

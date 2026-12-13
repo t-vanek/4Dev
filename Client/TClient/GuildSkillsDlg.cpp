@@ -271,7 +271,7 @@ void CGuildSkillsDlg::OnLButtonDown(UINT nFlags, CPoint pt)
 void CGuildSkillsDlg::OnLButtonUp(UINT nFlags, CPoint pt)
 {
 	BYTE Action = GS_COUNT;
-	WORD Args[] = { 0 };
+	WORD wSkillID = 0;
 	BYTE Index = T_INVALID;
 
 	for (BYTE i = 0; i < SKILL_CNT; ++i)
@@ -286,7 +286,7 @@ void CGuildSkillsDlg::OnLButtonUp(UINT nFlags, CPoint pt)
 		if (m_Buy[i]->HitTest(pt)) {
 			Action = GS_BUY;
 			if (Skill->pTSKILL)
-				Args[0] = Skill->pTSKILL->m_wSkillID;
+				wSkillID = Skill->pTSKILL->m_wSkillID;
 			break; 
 		}
 
@@ -307,7 +307,7 @@ void CGuildSkillsDlg::OnLButtonUp(UINT nFlags, CPoint pt)
 	{
 		auto pSession = CTClientGame::GetInstance()->GetSession();
 		if (pSession) {
-			pSession->SendCS_GUILDSKILLACTION_REQ(Action, Args);
+			pSession->SendCS_GUILDSKILLACTION_REQ(Action, wSkillID);
 			pSession->SendCS_GUILDINFO_REQ();
 		}
 	}

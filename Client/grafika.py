@@ -1,0 +1,102 @@
+"""Read numeric captures after the local client exits. No account data."""
+import csv
+import math
+import statistics
+import sys
+from pathlib import Path
+
+
+def describe(label, samples):
+    if not samples:
+        return label + " — chybí snímky"
+    samples = sorted(samples)
+    return (f"{label} — {len(samples)} snímků za {sum(samples)/1e6:.2f} s, "
+            f"{len(samples)*1e6/sum(samples):.1f} FPS, "
+            f"medián {statistics.median(samples)/1000:.2f} ms, "
+            f"P99 {samples[math.ceil(0.99*len(samples))-1]/1000:.2f} ms, "
+            f"maximum {samples[-1]/1000:.2f} ms, "
+            f"nad 16,67 ms {sum(t>16666 for t in samples)}")
+
+
+def report(prefix):
+    file = Path(prefix + "-frames.csv")
+    passes = Path(prefix + "-passes.csv")
+    result = []
+    if Path(prefix + "-invalid.bin").is_file():
+        result.append("Klient zaznamenal chybu CRT. Uchovej soubor -invalid.bin a odpovídající EXE a PDB.")
+    if not file.exists():
+        return result + ["Klient nevytvořil soubor se snímky."]
+    entries, times, moving, terrain = [], [], [], []
+    last_world = False
+    start = end = None
+    failures = skipped = 0
+    with file.open(encoding="ascii") as f:
+        for row in csv.DictReader(f):
+            if None in row.values() or None in row:
+                continue
+            world = row["world"] == "1"
+            if not world:
+                if start is not None:
+                    moving.extend(times[start:end])
+                    start = end = None
+                last_world = False
+                continue
+            dt = int(row["frame_us"])
+            failures += int(row["texture_failures"])
+            skipped += int(row["skipped"])
+            if not last_world:
+                entries.append(dt)
+                last_world = True
+                continue
+            if dt <= 0:
+                continue
+            if int(row["terrain_blocks"]) > 0:
+                if start is None:
+                    start = len(times)
+                end = len(times)+1
+                terrain.append(dt)
+            times.append(dt)
+    if start is not None:
+        moving.extend(times[start:end])
+    if not entries:
+        return result + ["Vstup do světa nebyl zaznamenán."]
+    result.append("První interval při každém vstupu do světa v ms — " + ", ".join(f"{e/1000:.2f}" for e in entries))
+    result.append(describe("Ve světě bez vstupů", times))
+    if len(terrain) > 1:
+        result.append(describe("Od první do poslední změny terénu včetně zastávek", moving))
+    result.append(describe("Jen snímky s přestavbou terénu", terrain))
+    result.append(f"Chyby nahrání textur {failures}, vynechaná vykreslení {skipped}.")
+    samples = []
+    if passes.exists():
+        with passes.open(encoding="ascii") as f:
+            samples = [r for r in csv.DictReader(f) if None not in r.values()]
+    if Path(prefix).name.startswith("klasika-"):
+        result.append("Srovnávací běh bez nových efektů.")
+    elif not samples:
+        result.append("Chybí vzorky efektů. Aktivaci moderní grafiky nelze potvrdit.")
+    else:
+        result.append(f"Rozlišení {samples[0]['width']} × {samples[0]['height']}. Vzorkuje se první a každý 120. snímek efektů.")
+        effects = [("shadow_draws", "CSM"), ("water_draws", "Voda"), ("wind_draws", "Vítr")]
+        if "ridge_draws" in samples[0]:
+            effects.append(("ridge_draws", "Vzdálené hřebeny"))
+        if "outdoor_fog_draws" in samples[0]:
+            effects.append(("outdoor_fog_draws", "Upravená mlha na venkovních površích"))
+        if "actor_casters" in samples[0]:
+            effects.append(("actor_casters", "Části modelů s kostrou ve stínových mapách"))
+        if "wind_casters" in samples[0]:
+            effects.append(("wind_casters", "Vegetace s větrem ve stínových mapách"))
+        for column, title in effects:
+            counts = [int(s[column]) for s in samples]
+            result.append(f"{title} — aktivní v {sum(c>0 for c in counts)} z {len(counts)} vzorků, nejvýše {max(counts)} vykreslení na vzorek.")
+        if "exterior" in samples[0]:
+            active = sum(row["exterior"] == "1" for row in samples)
+            result.append(f"Venkovní mlha podle vzdálenosti byla zapnutá v {active} z {len(samples)} vzorků.")
+        result.append("Počítadla potvrzují odeslání vykreslovacích příkazů. Výsledek posuď také na obrazovce.")
+    return result
+
+
+if __name__ == "__main__":
+    prefix = sys.argv[1]
+    result = "\n".join(report(prefix)) + "\n"
+    Path(prefix + "-vysledek.txt").write_text(result, encoding="utf-8-sig")
+    print(result)

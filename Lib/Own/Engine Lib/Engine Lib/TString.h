@@ -673,11 +673,10 @@ public:
 
 	void FormatV( const T *pszFormat, va_list args)
 	{
-		// The format may be this string.
-		CStringT strFormat(pszFormat);
-
-		Empty();
-		AppendFormatV( strFormat, args);
+		// The format or a %s argument may point into our current buffer.
+		CStringT strResult;
+		strResult.AppendFormatV( pszFormat, args);
+		Swap(strResult);
 	}
 
 	void AppendFormatV( const T *pszFormat, va_list args)

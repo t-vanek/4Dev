@@ -83,7 +83,7 @@ void CCurse::Load(HINSTANCE hInstance, DWORD dwResID, CString strResGrp)
 		}
 	}
 
-	delete pBUF;
+	delete[] pBUF;
 
 	std::sort(m_vStrCurse.begin(), m_vStrCurse.end());
 }

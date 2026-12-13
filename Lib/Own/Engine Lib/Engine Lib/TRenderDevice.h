@@ -23,6 +23,9 @@ protected:
 class CTTexture
 {
 public:
+	// Bound material property. Procedural textures and render targets are rigid.
+	bool m_bWindFoliage = false;
+
 	virtual ULONG AddRef() = 0;
 	virtual ULONG Release() = 0;
 

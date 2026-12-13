@@ -16,6 +16,12 @@ public:
 		CTClientChar *pCHAR);
 
 	void ResetCHAR();
+	void PreparePanelTile(struct TWorldEffects& effects);
+
+private:
+	size_t m_prepareChild = 0;
+	int m_preparePart = 0;
+	bool m_panelReady = false;
 
 public:
 	TComponent *m_vTCHARSTAT[TCHARSTAT_COUNT];

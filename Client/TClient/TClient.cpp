@@ -170,8 +170,52 @@ int main( int argc, char **argv)
 }
 #endif
 
+#if defined(_WIN64) && defined(_MSC_VER)
+namespace
+{
+	// Explicit diagnostic runs only. Record executable-relative return
+	// addresses, never arguments or memory. Preserve the CRT failure policy.
+	wchar_t invalidTracePath[MAX_PATH] = {};
+	_invalid_parameter_handler previousInvalid = nullptr;
+
+	void __cdecl TraceInvalidParameter(const wchar_t* expression, const wchar_t* function,
+		const wchar_t* file, unsigned line, uintptr_t reserved)
+	{
+		void* frames[48];
+		USHORT count = CaptureStackBackTrace(0, 48, frames, nullptr);
+		HANDLE output = CreateFileW(invalidTracePath, GENERIC_WRITE, 0, nullptr,
+			CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if(output != INVALID_HANDLE_VALUE)
+		{
+			const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+			for(USHORT i=0; i<count; ++i)
+			{
+				MEMORY_BASIC_INFORMATION info = {};
+				if(VirtualQuery(frames[i], &info, sizeof(info)) &&
+					reinterpret_cast<uintptr_t>(info.AllocationBase) == base)
+				{
+					const uintptr_t offset = reinterpret_cast<uintptr_t>(frames[i]) - base;
+					DWORD written = 0;
+					WriteFile(output, &offset, sizeof(offset), &written, nullptr);
+				}
+			}
+			CloseHandle(output);
+		}
+		if(previousInvalid)
+			previousInvalid(expression, function, file, line, reserved);
+		else
+			_invoke_watson(expression, function, file, line, reserved);
+	}
+}
+#endif
+
 BOOL CTClientApp::InitInstance()
 {
+#if defined(_WIN64) && defined(_MSC_VER)
+	DWORD traceLength = GetEnvironmentVariableW(L"TCLIENT_CRT_TRACE", invalidTracePath, MAX_PATH);
+	if(traceLength && traceLength < MAX_PATH)
+		previousInvalid = _set_invalid_parameter_handler(TraceInvalidParameter);
+#endif
 	//HS DEV
 #ifdef USE_HS
 	/*if (!HackShield_Update())
@@ -374,7 +418,19 @@ BOOL CTClientApp::InitInstance()
 		XTrap_C_KeepAlive();
 #endif
 
-	m_pTachyonWnd->SetWindowText( CTNationOption::m_strAppTitle );
+	CString windowTitle = CTNationOption::m_strAppTitle;
+	const char *trace = getenv("TCLIENT_FRAME_CSV");
+	const char *compare = getenv("TCLIENT_WORLD_AB");
+	if(trace && *trace && compare && !strcmp(compare, "1"))
+		windowTitle += _T(" [MERENI A/B]");
+	else if(trace && *trace && compare && !strcmp(compare, "upload"))
+		windowTitle += _T(" [TEREN A/B]");
+	else if(trace && *trace && compare && !strcmp(compare, "stalls"))
+		windowTitle += _T(" [SPIKY A/B]");
+	const char* graphics = getenv("TCLIENT_GRAPHICS");
+	if(graphics && !strcmp(graphics,"modern"))
+		windowTitle += _T(" [GRAFIKA 4.6]");
+	m_pTachyonWnd->SetWindowText(windowTitle);
 #ifdef _WIN32
 	// Both sizes, on the window and its class: the taskbar and Alt+Tab read either.
 	HICON hIconBig = (HICON) LoadImage( m_hInstance, MAKEINTRESOURCE(IDR_MAINFRAME), IMAGE_ICON,

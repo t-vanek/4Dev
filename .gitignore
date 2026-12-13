@@ -74,6 +74,7 @@ enc_temp_folder/
 /Servers/Services/*.exe
 /Servers/Servicesd/*.exe
 /Game/TClient.exe
+/Game/x64/TClient.exe
 
 # ----- Runtime logs & crash dumps -----
 *.dmp
@@ -119,6 +120,7 @@ $RECYCLE.BIN/
 
 # CMake build output (Client/CMakePresets.json)
 /build/
+/.serena/
 /4Genesis/*
 /4Genesis-installer/*
 /4Revelation/*

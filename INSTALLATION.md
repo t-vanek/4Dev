@@ -16,12 +16,12 @@ servers, build and launch the game.
 | **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** | Runs the database and every game server. |
 | **PowerShell 7.4 or newer** | Runs the local configuration script. |
 | **[Git](https://git-scm.com/) + [Git LFS](https://git-lfs.com/)** | Downloads the project, including the big game files. |
-| **Visual Studio 2022 or newer** (Community or Build Tools) with **Desktop development with C++** | Builds the game client. CMake and Ninja come with it. |
+| **Visual Studio 2022 or newer** (Community or Build Tools) with **Desktop development with C++** | Include the C++ Clang compiler and CMake tools from `.vsconfig` for the default x64 build. |
 
 > Tip: from an **administrator** PowerShell, `scripts\install-build-deps.ps1` installs the Visual Studio
 > part for you.
 
-Everything else (DirectX SDK, SDL3, bgfx, zlib…) is already included in the repo.
+SDL3, bgfx and zlib are included. The default x64 build does not use the legacy DirectX SDK.
 
 ---
 
@@ -132,16 +132,16 @@ The game client runs on **Windows** and on **Linux**. Pick your section.
    .\Client\build.ps1 -Deploy
    ```
 
-   This builds the game and copies `TClient.exe` into the `Game\` folder.
+   This checks the x64 executable and stages it in `Game\x64`. Keep `Game` as the working directory.
 
 2. **Launch it.** The game needs the server address and port:
 
    ```powershell
    cd Game
-   .\TClient.exe 127.0.0.1 4816
+   .\x64\TClient.exe 127.0.0.1 4816
    ```
 
-   Windows asks for **administrator** permission. Accept it.
+   The default x64 client runs with the current user’s permissions. See [build options and rollback](Client/BUILD-CMAKE.md).
 
 3. **Log in** with the test account: **`test`** / **`test123`** 🎉
 
@@ -222,7 +222,7 @@ touching the file, set the `TCLIENT_RENDERER` environment variable to one of the
 | Problem | Fix |
 |---|---|
 | The game crashes right at startup | The big files are missing. Run `git lfs pull` (Step 2). |
-| The game opens then closes | Launch it with the address: `TClient.exe 127.0.0.1 4816`. |
+| The game opens then closes | From `Game`, run `.\x64\TClient.exe 127.0.0.1 4816` on Windows. |
 | Login works but the game hangs or can't enter the world | Re-run `scripts/configure-local-server.ps1`, apply the local topology with `docker compose run --rm mssql-importer`, then `docker compose restart loginsvr patchsvr`. Check Map/World logs if it persists. |
 | Servers don't start | Read `docker compose logs mssql-importer` and the affected server's logs. Correct the reported configuration or migration error, then run `docker compose up -d`. Preserve the database volume. |
 | Nothing works after a reboot | Docker Desktop isn't running, or the containers are stopped. Start Docker, then `docker compose up -d`. |

@@ -1,4 +1,6 @@
 #include "StdAfx.h"
+#include "TWorldFrame.h"
+#include "TWorldEffects.h"
 #include "TClient.h"
 #include "TClientGame.h"
 #include "TClientWnd.h"
@@ -2954,8 +2956,13 @@ void CTClientMAP::Render( CD3DDevice *pDevice)
 {
 	pDevice->m_pDevice->SetRenderState( D3DRS_AMBIENT, CD3DDevice::ScaleAmbient(m_dwTMapCOLOR));
 	pDevice->m_pDevice->SetRenderState( D3DRS_LIGHTING, TRUE );
-	m_pMAP->m_bDrawShadow = CTClientGame::GetMapSHADOWOption();
+	// Keep the cached map shadow available for the standard path, but do
+	// not multiply its black overlay into surfaces receiving cascaded shadows.
+	const BYTE mapShadow = CTClientGame::GetMapSHADOWOption();
+	const auto* fx = WorldEffects();
+	m_pMAP->m_bDrawShadow = fx && fx->casters ? FALSE : mapShadow;
 	m_pMAP->Render(pDevice);
+	m_pMAP->m_bDrawShadow = mapShadow;
 	pDevice->m_pDevice->SetRenderState( D3DRS_AMBIENT, 0xFF000000);
 
 	for( int i=0; i<9; i++)
@@ -3077,20 +3084,37 @@ BYTE CTClientMAP::ResetVB( CD3DDevice *pDevice,
 	m_pMAP->m_fDIR = fDIR;
 	m_pMAP->m_bResetVB = FALSE;
 
+	auto& trace = WorldCapture();
+	auto stamp = trace.recording ? TPerfNow() : 0;
+	auto lap = [&](LONGLONG& ticks)
+	{
+		if(trace.recording)
+		{
+			const auto now = TPerfNow();
+			ticks += now - stamp;
+			stamp = now;
+		}
+	};
 	bRESULT = CheckVB( pDevice->m_pDevice, &m_pMAP->m_vPIVOT);
+	lap(trace.frame.terrainCheck);
 	m_pMAP->BuildBLOCKIDX(
 		&mapTILE,
 		&vCENTER,
 		fRANGE,
 		fDIR,
 		bCullView);
+	lap(trace.frame.terrainSelection);
+	if(trace.recording)
+		trace.frame.terrainBlocks += m_pMAP->m_nBlockCount;
 
 	if( pDevice->m_vCAPS.MaxVertexIndex > 0x0000FFFF )
 		m_pMAP->ResetVB32( pDevice, &mapTILE, &vCENTER);
 	else
 		m_pMAP->ResetVB16( pDevice, &mapTILE, &vCENTER);
 
+	lap(trace.frame.terrainIndices);
 	m_pMAP->ResetTEX( pDevice->m_pDevice, &vCENTER);
+	lap(trace.frame.terrainTextures);
 	pCamera->Activate(TRUE);
 	mapTILE.clear();
 

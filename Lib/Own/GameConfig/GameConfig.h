@@ -2,7 +2,7 @@
 //
 // File-based configuration loader shared by TClient and TLauncher. Replaces the old
 // Windows-registry storage (HKCU\Software\4Story and HKCU\Software\TEST\4story) with a
-// single plain-text "config.ini" located next to the running executable.
+// single plain-text "config.ini" shared by the launcher and the game client.
 //
 // The public API deliberately mirrors the MFC CWinApp profile methods (section / key /
 // default) so existing call sites map onto it one-to-one. The no-default overloads pull
@@ -27,7 +27,8 @@ public:
 	// Process-wide singleton.
 	static CGameConfig& Instance();
 
-	// Resolve "<exe directory>\config.ini". Safe to call more than once; also happens
+	// Resolve config.ini in the game working directory for Windows bgfx-only x64,
+	// or next to the executable for legacy builds. Safe to repeat; also happens
 	// lazily on first access, so calling it explicitly from InitInstance is optional.
 	void    Init();
 	LPCTSTR FilePath() const { return m_strPath; }

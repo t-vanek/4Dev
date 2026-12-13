@@ -160,12 +160,15 @@ client verification. This solution does not include a .NET BoW/BR match runtime 
 
 ## Quick start
 
+The default Windows build uses SDL3 and bgfx on x64 without Direct3D 9.
+See the [build and rollback instructions](Client/BUILD-CMAKE.md) and [migration audit](Client/X64-AUDIT.md).
+
 ```powershell
 git lfs pull                       # fetch the big game files
 .\scripts\configure-local-server.ps1 -BackupDirectory 'C:\path\to\Database'
 docker compose up -d --build       # start the database + all servers
 .\Client\build.ps1 -Deploy         # build the game client
-cd Game; .\TClient.exe 127.0.0.1 4816
+cd Game; .\x64\TClient.exe 127.0.0.1 4816
 ```
 
 Log in with **`test`** / **`test123`**. The configuration script prepares credentials and TLS identities;

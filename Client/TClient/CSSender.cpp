@@ -3133,29 +3133,14 @@ void CTClientSession::SendCS_QUESTPOSEXEC_REQ(DWORD dwQuestID, DWORD dwTermID)
 	Say(&pMSG);
 }
 
-void CTClientSession::SendCS_GUILDSKILLACTION_REQ(BYTE bAction, WORD wParam[])
+void CTClientSession::SendCS_GUILDSKILLACTION_REQ(BYTE bAction, WORD wSkillID)
 {
+	// Both GS_BUY and GS_RENEW carry exactly one WORD, regardless of pointer size.
 	CPacket pMSG;
 	pMSG.SetID(CS_GUILDSKILLACTION_REQ)
 		<< bAction
-		<< BYTE(ARRAY_LEN(wParam));
-
-
-	for (BYTE i = 0; i < ARRAY_LEN(wParam); ++i)
-		pMSG << wParam[i];
-
-	/*
-	switch (bAction)
-	{
-	case GS_BUY:
-	case GS_RENEW:
-	{
-		pMSG
-			<< wParam[0];
-	}
-	break;
-	}
-	*/
+		<< BYTE(1)
+		<< wSkillID;
 
 	Say(&pMSG);
 }

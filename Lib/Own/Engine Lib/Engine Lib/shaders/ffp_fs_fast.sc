@@ -1,4 +1,4 @@
-$input v_color0, v_color1, v_texcoord0, v_texcoord1, v_fog
+$input v_color0, v_color1, v_texcoord0, v_texcoord1, v_fog, v_world
 
 // The common case of ffp_fs.sc, without its branches: stage 0 only, a SELECTARG or
 // MODULATE of the diffuse color, the texture and the texture factor, for the color and
@@ -6,6 +6,10 @@ $input v_color0, v_color1, v_texcoord0, v_texcoord1, v_fog
 // diffuse * x + texture * y + factor * z + w, so a SELECTARG has a second argument of 1.
 
 #include <bgfx_shader.sh>
+#include "map_fog.sh"
+#if defined(LANDSCAPE)
+#include "landscape.sh"
+#endif
 
 SAMPLER2D(s_tex0, 0);
 
@@ -34,7 +38,7 @@ void main()
 		vCurrent.xyz = clamp( vCurrent.xyz + v_color1.xyz, 0.0, 1.0);
 
 	if( u_tPS[2].w > 0.5 )
-		vCurrent.xyz = mix( u_tPS[2].xyz, vCurrent.xyz, v_fog);
+		vCurrent.xyz = mapFog(vCurrent.xyz,u_tPS[2],v_fog);
 
 	if( vParams.x > 0.5 )
 	{
@@ -55,5 +59,8 @@ void main()
 			discard;
 	}
 
+#if defined(LANDSCAPE)
+	vCurrent.rgb = landscapeMaterial(vCurrent.rgb,v_world);
+#endif
 	gl_FragColor = vCurrent;
 }

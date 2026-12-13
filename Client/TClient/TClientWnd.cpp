@@ -3852,9 +3852,8 @@ void CTClientWnd::InitTRESIMG()
 				if( !bSceneStart && optName == VAR_SCENE_START )
 				{
 					bSceneStart = TRUE;
-					pLoadingScene = new TLOADINGSCENE;
-					if( pLoadingScene )
-						ZeroMemory( pLoadingScene, sizeof(TLOADINGSCENE) );
+					// Initialize the counters without overwriting the two CT3DImage objects.
+					pLoadingScene = new TLOADINGSCENE{};
 				}
 				else if( optName == VAR_COLOR )
 				{

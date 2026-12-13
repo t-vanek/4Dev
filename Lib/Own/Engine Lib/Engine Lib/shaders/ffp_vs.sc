@@ -16,6 +16,7 @@
 #define MAX_WORLD 1
 #endif
 uniform vec4 u_tWorld[MAX_WORLD * 3];
+// Camera projection alone, or a full world-to-light matrix in the shadow pass.
 uniform vec4 u_tViewProj[4];
 uniform vec4 u_tView[4];
 
@@ -26,9 +27,11 @@ uniform vec4 u_tView[4];
 // [4] viewport x, y, width, height
 // [5] viewport min z, max z, homogeneous depth (OpenGL), depth bias
 // [6] fog mode (0 none, 1 exp, 2 exp2, 3 linear), start, end, density
-// [7] range fog, fog enable, flip y (render targets on OpenGL), -
+// [7] range fog, fog enable, flip y (render targets on OpenGL), shadow pass
 // [8] camera position
 uniform vec4 u_tVS[9];
+// Time, root elevation, inverse height and maximum lateral movement.
+uniform vec4 u_wind;
 
 // Diffuse, ambient, specular, emissive.
 uniform vec4 u_tMaterial[4];
@@ -123,6 +126,7 @@ void main()
 	vec4 vViewport = u_tVS[4];
 	vec4 vDepth = u_tVS[5];
 	float fFog = 1.0;
+	v_world = vec3(0.0, 0.0, 0.0);
 
 #if POS_RHW
 	// Pretransformed: screen position, depth and 1/w. D3D9 pixel centers are at
@@ -196,6 +200,8 @@ void main()
 
 		for( int i=0; i<4; i++)
 		{
+			// Unused indices may refer to stale palette entries.
+			if (vWeight[i] == 0.0) continue;
 			vWorld += vWeight[i] * transformPoint( vIndex[i], vPos);
 			vNormal += vWeight[i] * transformNormal( vIndex[i], vNormalIn);
 		}
@@ -205,19 +211,29 @@ void main()
 	vNormal = transformNormal( 0, vNormalIn);
 #endif
 
+	// The same deformation is used by the camera and both shadow views.
+	if (u_wind.w > 0.0)
+	{
+		float h = clamp((vWorld.y - u_wind.y) * u_wind.z, 0.0, 1.0);
+		float phase = dot(vWorld.xz, vec2(0.41, 0.28));
+		float gust = sin(phase + u_wind.x * 1.6) + 0.32 * sin(phase * 2.4 - u_wind.x * 3.1);
+		vWorld.xz += vec2(0.86, 0.51) * (gust * h * h * u_wind.w);
+	}
+	v_world = vWorld;
 	vec4 vWorld4 = vec4( vWorld, 1.0);
+	// Derive clip Z and W from the same view depth. Combining view and
+	// projection loses depth precision at large world coordinates.
+	bool shadowPass = u_tVS[7].w > 0.5;
+	vec4 vEyePos = shadowPass ? vWorld4 : vec4(
+		dot(vWorld4, u_tView[0]), dot(vWorld4, u_tView[1]),
+		dot(vWorld4, u_tView[2]), dot(vWorld4, u_tView[3]));
+	vec3 vView = vEyePos.xyz;
 	vec4 vClip = vec4(
-		dot( vWorld4, u_tViewProj[0]),
-		dot( vWorld4, u_tViewProj[1]),
-		dot( vWorld4, u_tViewProj[2]),
-		dot( vWorld4, u_tViewProj[3]));
-	vec3 vView = vec3(
-		dot( vWorld4, u_tView[0]),
-		dot( vWorld4, u_tView[1]),
-		dot( vWorld4, u_tView[2]));
+		dot(vEyePos, u_tViewProj[0]), dot(vEyePos, u_tViewProj[1]),
+		dot(vEyePos, u_tViewProj[2]), dot(vEyePos, u_tViewProj[3]));
 
-	// Depth bias is in depth units, like D3D9's.
-	vClip.z += vDepth.w * vClip.w;
+	// The shadow comparison has its own bias in light space.
+	if (!shadowPass) vClip.z += vDepth.w * vClip.w;
 	vClip.x += vClip.w / vViewport.z;
 	vClip.y -= vClip.w / vViewport.w;
 

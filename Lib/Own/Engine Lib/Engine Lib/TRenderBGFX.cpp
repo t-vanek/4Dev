@@ -19,6 +19,8 @@
 #include <TRenderDevice.h>
 #include "TThread.h"
 #include "TPerfLap.h"
+#include "TWorldFrame.h"
+#include "TWorldEffects.h"
 #include "TString.h"
 #include "TFile.h"
 
@@ -29,6 +31,7 @@
 #endif
 
 #include <bgfx/bgfx.h>
+#include <bgfx/tclient_upload.h>
 #ifndef _WIN32
 #include <SDL3/SDL.h>
 #include <dlfcn.h>
@@ -204,6 +207,37 @@ namespace
 	// A DXT level is decoded whole: pSrc must be its first block.
 	BOOL DecodeToBGRA( D3DFORMAT nFormat, const BYTE *pSrc, UINT nPitch, UINT nWidth, UINT nHeight, BYTE *pDest)
 	{
+		// The three streamed terrain layers use tightly packed 565 and A8.
+		// Dispatch once per level, keeping the original integer expansion.
+		if(nFormat == D3DFMT_R5G6B5 && nPitch == nWidth * 2 && bgfx::tclientUploads().enabled)
+		{
+			for(size_t i=0; i<size_t(nWidth) * nHeight; ++i)
+			{
+				WORD w;
+				memcpy(&w, pSrc + i * 2, 2);
+				pDest[i * 4]     = Expand(w & 31, 5);
+				pDest[i * 4 + 1] = Expand((w >> 5) & 63, 6);
+				pDest[i * 4 + 2] = Expand(w >> 11, 5);
+				pDest[i * 4 + 3] = 255;
+			}
+			return TRUE;
+		}
+		if(nFormat == D3DFMT_A8 && nPitch == nWidth && bgfx::tclientUploads().enabled)
+		{
+			for(size_t i=0; i<size_t(nWidth) * nHeight; ++i)
+			{
+				pDest[i * 4] = pDest[i * 4 + 1] = pDest[i * 4 + 2] = 0;
+				pDest[i * 4 + 3] = pSrc[i];
+			}
+			return TRUE;
+		}
+
+		if(nFormat == D3DFMT_A8R8G8B8 && nPitch == nWidth * 4 && WorldCapture().optimized)
+		{
+			memcpy(pDest, pSrc, size_t(nPitch) * nHeight);
+			return TRUE;
+		}
+
 		if(IsBlockFormat(nFormat))
 		{
 			bimg::imageDecodeToBgra8( &g_vALLOCATOR, pDest, pSrc, nWidth, nHeight, nWidth * 4, GetBlockFormat(nFormat));
@@ -396,10 +430,86 @@ namespace
 
 	// bgfx handles released from any thread, destroyed by the drawing thread at Present.
 
+	// Only small single-level BGRA textures with identical dimensions and
+	// flags are eligible. Upload() overwrites every pixel before the next draw.
+	struct TSmallTexture
+	{
+		bgfx::TextureHandle handle;
+		UINT width, height;
+	};
+
+	// Accessed only by the drawing thread, after frame() and before shutdown.
+	std::deque<TSmallTexture> g_spares;
+	constexpr size_t MaxSpares = 64;
+	constexpr size_t MaxUiSpares = 320;
+	constexpr size_t MaxUiCost = 24u << 20;
+	// Cost proxy rounded to 64 KiB. Cap both bytes and handle count.
+	size_t g_spareCost = 0;
+	size_t SpareCost(UINT width, UINT height)
+	{
+		return (size_t(width) * height * 4 + 65535) & ~size_t(65535);
+	}
+
+	bool SpareSize(UINT width, UINT height, bool extended)
+	{
+		return extended ? width <= 512 && height <= 512 :
+			width <= 256 && height <= 256 && width * height <= 16384;
+	}
+
+	bgfx::TextureHandle TakeSmallTexture(UINT width, UINT height)
+	{
+		for(auto it = g_spares.begin(); it != g_spares.end(); ++it)
+			if(it->width == width && it->height == height)
+			{
+				auto handle = it->handle;
+				g_spareCost -= SpareCost(width, height);
+				g_spares.erase(it);
+				++bgfx::tclientUploads().reused;
+				return handle;
+			}
+		return BGFX_INVALID_HANDLE;
+	}
+
+	// D3DFont and D3DImage split UI surfaces into power-of-two tiles.
+	// Refill only on a quiet frame, one handle at a time. Never defer a
+	// visible upload. A miss still takes the regular creation path.
+	bool PrepareUiTile()
+	{
+		auto& upload = bgfx::tclientUploads();
+		if(!upload.enabled || !upload.smooth || g_vPERF.m_nTexUpload || g_vPERF.m_nBufCreate ||
+			g_spares.size() >= MaxUiSpares || g_spareCost >= MaxUiCost)
+			return false;
+		struct Tile { uint16_t w, h, count; };
+		static constexpr Tile sizes[] = {
+			{64,64,136}, {128,64,48}, {256,64,16}, {64,128,8},
+			{128,128,8}, {256,128,4}, {128,256,4}, {256,256,6},
+			{512,512,3}, {512,64,4}, {64,256,4}
+		};
+		static size_t next = 0;
+		const auto& tile = sizes[next];
+		size_t available = 0;
+		for(const auto& item : g_spares)
+			if(item.width == tile.w && item.height == tile.h)
+				++available;
+		const size_t cost = SpareCost(tile.w, tile.h);
+		if(available >= tile.count || g_spareCost + cost > MaxUiCost)
+		{
+			next = (next + 1) % (sizeof(sizes)/sizeof(sizes[0]));
+			return false;
+		}
+		auto handle = bgfx::createTexture2D(tile.w, tile.h, false, 1, bgfx::TextureFormat::BGRA8,
+			BGFX_TEXTURE_NONE | BGFX_SAMPLER_NONE, NULL);
+		if(!bgfx::isValid(handle)) return false;
+		g_spares.push_back({handle, tile.w, tile.h});
+		g_spareCost += cost;
+		return true;
+	}
+
 	struct TPENDING
 	{
 		std::mutex m_mutex;
 		std::vector<bgfx::TextureHandle> m_vTEXTURE;
+		std::vector<TSmallTexture> smallTextures;
 		std::vector<bgfx::VertexBufferHandle> m_vVB;
 		std::vector<bgfx::IndexBufferHandle> m_vIB;
 		std::vector<bgfx::DynamicVertexBufferHandle> m_vDVB;
@@ -421,7 +531,7 @@ namespace
 		vLIST.push_back(hHandle);
 	}
 
-	void FlushDestroy()
+	void FlushDestroy(bool shutdown = false)
 	{
 		TPENDING& vPENDING = Pending();
 		std::lock_guard<std::mutex> lock(vPENDING.m_mutex);
@@ -442,6 +552,26 @@ namespace
 		for( size_t i=0; i<vPENDING.m_vDVB.size(); i++)
 			bgfx::destroy(vPENDING.m_vDVB[i]);
 
+		const bool reuse = !shutdown && bgfx::tclientUploads().enabled &&
+			bgfx::getRendererType() == bgfx::RendererType::Direct3D12;
+		const bool extended = bgfx::tclientUploads().smooth;
+		for(const auto& item : vPENDING.smallTextures)
+		{
+			if(!reuse || !SpareSize(item.width, item.height, extended))
+			{
+				bgfx::destroy(item.handle);
+				continue;
+			}
+			g_spareCost += SpareCost(item.width, item.height);
+			g_spares.push_back(item);
+		}
+		vPENDING.smallTextures.clear();
+		while(g_spares.size() > (reuse ? (extended ? MaxUiSpares : MaxSpares) : 0) || g_spareCost > (extended ? MaxUiCost : (16u << 20)))
+		{
+			g_spareCost -= SpareCost(g_spares.front().width, g_spares.front().height);
+			bgfx::destroy(g_spares.front().handle);
+			g_spares.pop_front();
+		}
 		vPENDING.m_vTEXTURE.clear();
 		vPENDING.m_vVB.clear();
 		vPENDING.m_vIB.clear();
@@ -562,7 +692,11 @@ namespace
 			if( m_dwGeneration != g_dwGeneration )
 				m_hTexture = BGFX_INVALID_HANDLE;
 
+			auto& capture = WorldCapture();
+			const auto start = capture.recording ? TPerfNow() : 0;
 			Upload();
+			if(capture.recording)
+				capture.frame.upload += TPerfNow() - start;
 			m_bDirty = FALSE;
 
 			return m_hTexture;
@@ -699,9 +833,25 @@ namespace
 				UINT nWidth = GetWidth(i);
 				UINT nHeight = GetHeight(i);
 
+				// Decode straight into bgfx-owned memory unless the next mip
+				// needs the pixels as a downsampling source.
+				const bool supplied = i < m_nLevels && (m_vWRITTEN[i] || i == 0);
+				const bool filterNext = bMips && i + 1 < nFull && (i + 1 >= m_nLevels || !m_vWRITTEN[i + 1]);
+				if(WorldCapture().optimized && supplied && !filterNext)
+				{
+					const auto& level = GetLevel(i);
+					const bgfx::Memory *mem = bgfx::alloc(nWidth * nHeight * 4);
+					if(!DecodeToBGRA(m_nFormat, level.data(), GetPitch(m_nFormat, nWidth), nWidth, nHeight, mem->data))
+						memset(mem->data, 0, mem->size);
+					bgfx::updateTexture2D(m_hTexture, 0, uint8_t(i), 0, 0, uint16_t(nWidth), uint16_t(nHeight), mem);
+					if(WorldCapture().recording)
+						++WorldCapture().frame.directLevels;
+					continue;
+				}
+
 				vCUR.resize( nWidth * nHeight * 4);
 
-				if( i < m_nLevels && (m_vWRITTEN[i] || i == 0) )
+				if(supplied)
 				{
 					std::vector<BYTE>& vLEVEL = GetLevel(i);
 
@@ -724,7 +874,13 @@ namespace
 			if(bgfx::isValid(m_hTexture))
 				bgfx::destroy(m_hTexture);
 
-			m_hTexture = bgfx::createTexture2D( uint16_t(m_nWidth), uint16_t(m_nHeight), bMips ? true : false, 1, nFormat, BGFX_TEXTURE_NONE | BGFX_SAMPLER_NONE, NULL);
+			m_hTexture = BGFX_INVALID_HANDLE;
+			if(!bMips && nFormat == bgfx::TextureFormat::BGRA8 && bgfx::tclientUploads().enabled &&
+				SpareSize(m_nWidth, m_nHeight, bgfx::tclientUploads().smooth))
+				m_hTexture = TakeSmallTexture(m_nWidth, m_nHeight);
+
+			if(!bgfx::isValid(m_hTexture))
+				m_hTexture = bgfx::createTexture2D( uint16_t(m_nWidth), uint16_t(m_nHeight), bMips ? true : false, 1, nFormat, BGFX_TEXTURE_NONE | BGFX_SAMPLER_NONE, NULL);
 			if(!bgfx::isValid(m_hTexture))
 			{
 				g_vPERF.m_nTexFailed++;
@@ -1279,7 +1435,15 @@ namespace
 	CTTextureBGFX::~CTTextureBGFX()
 	{
 		ClearFrameBuffers();
-		DeferDestroy( Pending().m_vTEXTURE, m_hTexture, m_dwGeneration);
+		if(bgfx::isValid(m_hTexture) && m_dwGeneration == g_dwGeneration && !IsTarget() &&
+			m_nLevels == 1 && m_nHandleFormat == bgfx::TextureFormat::BGRA8 &&
+			SpareSize(m_nWidth, m_nHeight, true))
+		{
+			std::lock_guard<std::mutex> lock(Pending().m_mutex);
+			Pending().smallTextures.push_back({m_hTexture, m_nWidth, m_nHeight});
+		}
+		else
+			DeferDestroy(Pending().m_vTEXTURE, m_hTexture, m_dwGeneration);
 
 		if(m_pDEPTH)
 			m_pDEPTH->Release();
@@ -1923,7 +2087,7 @@ namespace
 	}
 
 
-	class CTRenderDeviceBGFX : public CTRenderDevice
+	class CTRenderDeviceBGFX : public CTRenderDevice, public TWorldEffects
 	{
 	public:
 		CTRenderDeviceBGFX( HWND hWnd, const D3DPRESENT_PARAMETERS& vPresent, const D3DCAPS9& vCaps)
@@ -1984,6 +2148,7 @@ namespace
 					m_vGL.Capture();
 
 				InitPipeline();
+				InitEffects();
 			}
 		}
 
@@ -2022,6 +2187,8 @@ namespace
 
 		~CTRenderDeviceBGFX()
 		{
+			if(m_pFrameCSV)
+				fclose(m_pFrameCSV);
 			for( int i=0; i<TEXTURE_STAGES; i++)
 				if(m_pTEXTURE[i])
 					m_pTEXTURE[i]->Release();
@@ -2044,7 +2211,8 @@ namespace
 
 			if(m_bREADY)
 			{
-				FlushDestroy();
+				ShutdownEffects();
+				FlushDestroy(true);
 
 				std::map< DWORD, bgfx::ProgramHandle>::iterator it;
 				for( it = m_mapPROGRAM.begin(); it != m_mapPROGRAM.end(); it++)
@@ -2074,6 +2242,7 @@ namespace
 
 		HRESULT Reset( D3DPRESENT_PARAMETERS *pPresentationParameters) override
 		{
+			ReleaseTargets();
 			m_vPRESENT = *pPresentationParameters;
 			m_vSWAPCHAIN.width = m_vPRESENT.BackBufferWidth;
 			m_vSWAPCHAIN.height = m_vPRESENT.BackBufferHeight;
@@ -2093,24 +2262,40 @@ namespace
 
 		HRESULT Present( const RECT *pSourceRect, const RECT *pDestRect, HWND hDestWindowOverride, const RGNDATA *pDirtyRegion) override
 		{
-			bgfx::dbgTextClear();
-			bgfx::dbgTextPrintf( 1, 1, 0x0f, "bgfx %s - 3c-5 | views %u draws %u (fast %u) skipped %u | test %d",
-				bgfx::getRendererName(bgfx::getRendererType()), m_nView + 1, m_nDraws, m_nFastDraws, m_nSkipped, m_nPerfTest);
-			bgfx::dbgTextPrintf( 1, 2, 0x0f, "%s", m_vPERFSHOW.m_vLINE[0]);
-			bgfx::dbgTextPrintf( 1, 3, 0x0f, "%s", m_vPERFSHOW.m_vLINE[1]);
-			bgfx::dbgTextPrintf( 1, 4, 0x0f, "%s", m_vPERFSHOW.m_vLINE[2]);
-			bgfx::dbgTextPrintf( 1, 5, 0x0f, "%s", m_vPERFSHOW.m_vLINE[3]);
-			bgfx::dbgTextPrintf( 1, 6, 0x0f, "%s", m_vPERFSHOW.m_vLINE[4]);
+			const bool profile = TPerfLaps().m_bEnabled;
+			if(profile)
+			{
+				bgfx::dbgTextClear();
+				bgfx::dbgTextPrintf( 1, 1, 0x0f, "bgfx %s - 3c-5 | views %u draws %u (fast %u) skipped %u | test %d",
+					bgfx::getRendererName(bgfx::getRendererType()), m_nView + 1, m_nDraws, m_nFastDraws, m_nSkipped, m_nPerfTest);
+				bgfx::dbgTextPrintf( 1, 2, 0x0f, "%s", m_vPERFSHOW.m_vLINE[0]);
+				bgfx::dbgTextPrintf( 1, 3, 0x0f, "%s", m_vPERFSHOW.m_vLINE[1]);
+				bgfx::dbgTextPrintf( 1, 4, 0x0f, "%s", m_vPERFSHOW.m_vLINE[2]);
+				bgfx::dbgTextPrintf( 1, 5, 0x0f, "%s", m_vPERFSHOW.m_vLINE[3]);
+				bgfx::dbgTextPrintf( 1, 6, 0x0f, "%s", m_vPERFSHOW.m_vLINE[4]);
+			}
 
 			// View 0 is the first one of the frame: make sure the back buffer is cleared even
 			// when the engine draws nothing.
 			bgfx::touch(0);
+			m_uiPrepared = m_nRenderer == bgfx::RendererType::Direct3D12 && PrepareUiTile();
 			TPERF_LAP("wnd post");
-			int64_t nSubmit = bx::getHPCounter();
+			int64_t nSubmit = (profile || m_pFrameCSV) ? bx::getHPCounter() : 0;
 			m_vGL.Acquire();
 			bgfx::frame();
 			m_vGL.Release();
-			UpdatePerf(nSubmit);
+			if(profile || m_pFrameCSV)
+				UpdatePerf(nSubmit);
+			if(m_pFrameCSV)
+				AdvanceCapture();
+			else
+				bgfx::tclientUploads() = bgfx::TClientUploads{};
+			m_nTextureBindings = m_nUVBuilds = 0;
+			m_uiQuads = 0;
+			g_vPERF.m_nTexUpload = 0;
+			g_vPERF.m_nBufCreate = 0;
+			g_vPERF.m_qwTransient = 0;
+			g_vPERF.m_qwUpdate = 0;
 
 			// The next frame's laps start here: bgfx::frame is shown on its own.
 			TPerfLap(-1);
@@ -2348,6 +2533,7 @@ namespace
 			if( nState >= 256 && nState < 256 + MAX_WORLD )
 			{
 				m_vWORLD[nState - 256] = *pMatrix;
+				m_nDirtyEnd = TMax(m_nDirtyEnd, nState - 256 + 1);
 				m_nWorldCount = TMax( m_nWorldCount, nState - 256 + 1);
 				m_bWorldDirty = TRUE;
 			}
@@ -2362,7 +2548,12 @@ namespace
 				m_bCameraDirty = TRUE;
 			}
 			else if( nState >= D3DTS_TEXTURE0 && nState <= D3DTS_TEXTURE7 )
-				m_vTEXMAT[nState - D3DTS_TEXTURE0] = *pMatrix;
+			{
+				UINT stage = nState - D3DTS_TEXTURE0;
+				if( !m_bTexDirty && stage < SHADER_STAGES && memcmp( &m_vTEXMAT[stage], pMatrix, sizeof(*pMatrix)) )
+					m_bTexDirty = TRUE;
+				m_vTEXMAT[stage] = *pMatrix;
+			}
 
 			return D3D_OK;
 		}
@@ -2464,7 +2655,7 @@ namespace
 
 		HRESULT SetTexture( DWORD Stage, LPTTEXTURE pTexture) override
 		{
-			if( Stage >= TEXTURE_STAGES )
+			if( Stage >= TEXTURE_STAGES || m_pTEXTURE[Stage] == pTexture )
 				return D3D_OK;
 
 			if(pTexture)
@@ -2479,16 +2670,23 @@ namespace
 
 		HRESULT SetTextureStageState( DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD Value) override
 		{
-			if( Stage < TEXTURE_STAGES && UINT(Type) < STAGE_STATES )
+			if( Stage < TEXTURE_STAGES && UINT(Type) < STAGE_STATES && m_vTSS[Stage][Type] != Value )
+			{
+				if( Stage < SHADER_STAGES && (Type == D3DTSS_TEXCOORDINDEX || Type == D3DTSS_TEXTURETRANSFORMFLAGS) )
+					m_bTexDirty = TRUE;
 				m_vTSS[Stage][Type] = Value;
+			}
 
 			return D3D_OK;
 		}
 
 		HRESULT SetSamplerState( DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value) override
 		{
-			if( Sampler < TEXTURE_STAGES && UINT(Type) < SAMPLER_STATES )
+			if( Sampler < TEXTURE_STAGES && UINT(Type) < SAMPLER_STATES && m_vSAMP[Sampler][Type] != Value )
+			{
 				m_vSAMP[Sampler][Type] = Value;
+				m_vSamplerValid[Sampler] = false;
+			}
 
 			return D3D_OK;
 		}
@@ -2602,6 +2800,9 @@ namespace
 		// Like D3D9, the last of SetFVF and SetVertexDeclaration gives the vertex format.
 		HRESULT SetVertexDeclaration( IDirect3DVertexDeclaration9 *pDecl) override
 		{
+			if( m_pVDECL == pDecl )
+				return D3D_OK;
+
 			if(pDecl)
 				pDecl->AddRef();
 
@@ -2632,6 +2833,13 @@ namespace
 			if( StreamNumber >= STREAMS )
 				return D3DERR_INVALIDCALL;
 
+			if( m_vSTREAM[StreamNumber].m_pVB == pStreamData )
+			{
+				m_vSTREAM[StreamNumber].m_nOffset = OffsetInBytes;
+				m_vSTREAM[StreamNumber].m_nStride = Stride;
+				return D3D_OK;
+			}
+
 			if(pStreamData)
 				pStreamData->AddRef();
 
@@ -2647,6 +2855,9 @@ namespace
 
 		HRESULT SetIndices( LPTINDEXBUFFER pIndexData) override
 		{
+			if( m_pINDEX == pIndexData )
+				return D3D_OK;
+
 			if(pIndexData)
 				pIndexData->AddRef();
 
@@ -2724,6 +2935,44 @@ namespace
 
 			if( !pDestSurface || !pSRC )
 				return D3DERR_INVALIDCALL;
+
+			// ResetTEX assembles the visible terrain from tiles. The original
+			// decode/encode round trip is lossless for these two formats only
+			// among the formats used here. Keep the general blit for resampling,
+			// conversions, self-copies and rectangles that need clipping.
+			auto* dest = static_cast<CTSurfaceBGFX*>(pDestSurface);
+			const auto format = pSRC->m_vDESC.Format;
+			if(pSRC != dest && pSrcRect && pDestRect && format == dest->m_vDESC.Format &&
+				(format == D3DFMT_R5G6B5 || format == D3DFMT_A8) &&
+				Filter == D3DX_FILTER_NONE && !ColorKey && !pDestPalette && !pSrcPalette)
+			{
+				const RECT& src = *pSrcRect;
+				const RECT& dst = *pDestRect;
+				if(src.left >= 0 && src.top >= 0 && src.right > src.left && src.bottom > src.top &&
+					dst.left >= 0 && dst.top >= 0 && dst.right > dst.left && dst.bottom > dst.top &&
+					UINT(src.right) <= pSRC->m_vDESC.Width && UINT(src.bottom) <= pSRC->m_vDESC.Height &&
+					UINT(dst.right) <= dest->m_vDESC.Width && UINT(dst.bottom) <= dest->m_vDESC.Height &&
+					src.right - src.left == dst.right - dst.left && src.bottom - src.top == dst.bottom - dst.top)
+				{
+					++bgfx::tclientUploads().terrainRects;
+					if(bgfx::tclientUploads().enabled)
+					{
+						UINT srcPitch, dstPitch;
+						const BYTE* from = pSRC->GetBits(&srcPitch);
+						BYTE* to = dest->GetBits(&dstPitch);
+						if(from != to)
+						{
+							const size_t bytes = format == D3DFMT_A8 ? 1 : 2;
+							const size_t rowBytes = size_t(src.right - src.left) * bytes;
+							for(LONG y=0; y<src.bottom - src.top; ++y)
+								memcpy(to + size_t(dst.top + y) * dstPitch + dst.left * bytes,
+									from + size_t(src.top + y) * srcPitch + src.left * bytes, rowBytes);
+							dest->Touch();
+							return D3D_OK;
+						}
+					}
+				}
+			}
 
 			// Decode the whole source (a DXT level is decoded whole), then copy the rectangle.
 			UINT nWidth = pSRC->m_vDESC.Width;
@@ -3051,10 +3300,31 @@ namespace
 
 		void InitPipeline()
 		{
-			bgfx::setDebug(BGFX_DEBUG_TEXT | BGFX_DEBUG_PROFILER);
+			const char *pProfile = getenv("TCLIENT_BGFX_PROFILE");
+			TPerfLaps().m_bEnabled = pProfile && !strcmp( pProfile, "1");
+			bgfx::setDebug(TPerfLaps().m_bEnabled ? BGFX_DEBUG_TEXT | BGFX_DEBUG_PROFILER : BGFX_DEBUG_NONE);
 			bgfx::setPaletteColor( 0, 0.0f, 0.0f, 0.0f, 0.0f);
 
 			m_nRenderer = bgfx::getRendererType();
+			// Opt-in capture, independent of the on-screen profiler. Never replace a previous run.
+			auto& capture = WorldCapture();
+			capture = TWorldCapture{};
+			bgfx::tclientUploads() = bgfx::TClientUploads{};
+			const char *pCSV = getenv("TCLIENT_FRAME_CSV");
+			if( pCSV && *pCSV )
+			{
+				m_pFrameCSV = TFileOpen( pCSV, "wx");
+				if(m_pFrameCSV)
+					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us\n", m_pFrameCSV);
+				capture.recording = m_pFrameCSV != nullptr;
+				const char *ab = getenv("TCLIENT_WORLD_AB");
+				m_uploadCompare = capture.recording && ab && !strcmp(ab, "upload") &&
+					m_nRenderer == bgfx::RendererType::Direct3D12;
+				m_stallCompare = capture.recording && ab && !strcmp(ab, "stalls") &&
+					m_nRenderer == bgfx::RendererType::Direct3D12;
+				bgfx::tclientUploads().trace = capture.recording;
+				capture.compare = m_stallCompare || m_uploadCompare || (capture.recording && ab && !strcmp(ab, "1"));
+			}
 			m_bHomogeneousDepth = bgfx::getCaps()->homogeneousDepth ? TRUE : FALSE;
 			m_hFS = CreateShader(g_vFFPFS);
 			m_hFSFAST = CreateShader(g_vFFPFSFAST);
@@ -3128,9 +3398,13 @@ namespace
 			// PROGRAM_FAST pairs the vertex shader with ffp_fs_fast.sc.
 			bgfx::ProgramHandle hProgram = BGFX_INVALID_HANDLE;
 			for( size_t i=0; i<sizeof(g_vFFPVS) / sizeof(g_vFFPVS[0]); i++)
-				if( g_vFFPVS[i].m_dwKey == (dwShader & ~PROGRAM_FAST) )
+				if( g_vFFPVS[i].m_dwKey == (dwShader & ~(PROGRAM_FAST | PROGRAM_SHADOW | PROGRAM_WATER | PROGRAM_LANDSCAPE)) )
 				{
-					hProgram = bgfx::createProgram( CreateShader(g_vFFPVS[i]), (dwShader & PROGRAM_FAST) ? m_hFSFAST : m_hFS, false);
+					const auto fs = (dwShader & PROGRAM_SHADOW) ? m_fx.shadowShader :
+						(dwShader & PROGRAM_WATER) ? m_fx.waterShader :
+						(dwShader & PROGRAM_LANDSCAPE) ? ((dwShader & PROGRAM_FAST) ? m_fx.natureFast : m_fx.nature) :
+						(dwShader & PROGRAM_FAST) ? m_hFSFAST : m_hFS;
+					hProgram = bgfx::createProgram(CreateShader(g_vFFPVS[i]), fs, false);
 					break;
 				}
 
@@ -3154,6 +3428,7 @@ namespace
 			ZeroMemory( m_vRS, sizeof(m_vRS));
 			ZeroMemory( m_vTSS, sizeof(m_vTSS));
 			ZeroMemory( m_vSAMP, sizeof(m_vSAMP));
+			ZeroMemory(m_vSamplerValid, sizeof(m_vSamplerValid));
 			ZeroMemory( &m_vMATERIAL, sizeof(m_vMATERIAL));
 			m_mapLIGHT.clear();
 			m_mapLIGHTON.clear();
@@ -3213,7 +3488,11 @@ namespace
 			D3DXMatrixIdentity(&vIDENTITY);
 
 			for( int i=0; i<MAX_WORLD; i++)
+			{
 				m_vWORLD[i] = vIDENTITY;
+				MatrixRows(vIDENTITY, &m_vPackedWorld[i * 12], 3);
+			}
+			m_nDirtyEnd = 0;
 
 			for( int i=0; i<TEXTURE_STAGES; i++)
 				m_vTEXMAT[i] = vIDENTITY;
@@ -3225,6 +3504,7 @@ namespace
 			m_bWorldDirty = TRUE;
 			m_bCameraDirty = TRUE;
 			m_bLightsDirty = TRUE;
+			m_bTexDirty = TRUE;
 		}
 
 		void ResetViewport()
@@ -3250,7 +3530,10 @@ namespace
 			*pTarget = BGFX_INVALID_HANDLE;
 
 			if( m_pRTARGET == m_pBACKBUF )
+			{
+				if(m_fx.active) *pTarget = m_fx.scene;
 				return TRUE;
+			}
 
 			CTTextureBGFX *pTexture = m_pRTARGET->m_pTexture;
 			if( !pTexture || !pTexture->IsTarget() || m_pRTARGET->m_nLevel )
@@ -3366,6 +3649,25 @@ namespace
 			if( nFirst < 0 || UINT(nFirst) + nCount > nTotal )
 				return FALSE;
 
+			// Screen quads are tiny and frequently rewritten. Use the frame's
+			// shared vertex stream instead of a committed resource for each tile.
+			// Unclipped D3DImage tiles use XYZ + diffuse + UV with depth off.
+			const bool screenImage = !m_pVDECL && !m_vRS[D3DRS_ZENABLE] &&
+				m_dwFVF == (D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+			if(!bAll && nCount == 4 && ((vLayout.m_dwShader & 3) == 1 || screenImage) &&
+				vLayout.m_vLayout.getStride() == vStream.m_nStride &&
+				bgfx::getAvailTransientVertexBuffer(nCount, vLayout.m_vLayout) >= nCount)
+			{
+				bgfx::TransientVertexBuffer quad;
+				bgfx::allocTransientVertexBuffer(&quad, nCount, vLayout.m_vLayout);
+				const UINT bytes = nCount * vStream.m_nStride;
+				memcpy(quad.data, pVB->m_vDATA.data() + UINT(nFirst) * vStream.m_nStride, bytes);
+				g_vPERF.m_qwTransient += bytes;
+				bgfx::setVertexBuffer(nSlot, &quad);
+				++m_uiQuads;
+				return TRUE;
+			}
+
 			bgfx::DynamicVertexBufferHandle hDynamic;
 
 			if( pVB->m_bDynamic && pVB->GetDynamicHandle( qwKey, vLayout.m_vLayout, vStream.m_nStride, &hDynamic) )
@@ -3467,26 +3769,32 @@ namespace
 			// The palette: the whole used range when blending, else only world matrix 0.
 			// Each group below is only built again when one of its states was set: the
 			// engine sets the camera and the lights once for many draws.
-			static FLOAT vWORLD[MAX_WORLD * 3 * 4];
 			UINT nWorld = fMode > 0.0f ? (fMode > 1.5f ? m_nWorldCount : 4) : 1;
+			auto& capture = WorldCapture();
+			if(capture.recording && fMode > 0.0f)
+				++capture.frame.skinned;
 
 			if( m_bWorldDirty || nWorld > m_nWorldSent )
 			{
-				for( UINT i=0; i<nWorld; i++)
-					MatrixRows( m_vWORLD[i], &vWORLD[i * 12], 3);
-				SendUniform( m_vWORLDU, vWORLD, nWorld * 3);
-
-				// Matrices past nWorld are built again when a draw needs them.
+				// Keep the full palette for indexed skinning. A rigid draw between
+				// bone writes and a blended draw must not discard pending rows.
+				const UINT count = capture.optimized ? TMin(nWorld, m_nDirtyEnd) : nWorld;
+				for( UINT i=0; i<count; i++)
+					MatrixRows( m_vWORLD[i], &m_vPackedWorld[i * 12], 3);
+				if(nWorld >= m_nDirtyEnd)
+					m_nDirtyEnd = 0;
+				if(capture.recording)
+					capture.frame.packed += count;
+				SendUniform( m_vWORLDU, m_vPackedWorld, nWorld * 3);
 				m_bWorldDirty = FALSE;
 				m_nWorldSent = nWorld;
 			}
 
 			if(m_bCameraDirty)
 			{
-				D3DXMATRIX vVIEWPROJ = D3DXMATRIX(m_vVIEW) * D3DXMATRIX(m_vPROJ);
 				FLOAT vMATRIX[16];
-
-				MatrixRows( vVIEWPROJ, vMATRIX, 4);
+				// ffp_vs projects a shared view-space position for camera draws.
+				MatrixRows( m_vPROJ, vMATRIX, 4);
 				SendUniform( m_vVIEWPROJU, vMATRIX, 4);
 
 				MatrixRows( m_vVIEW, vMATRIX, 4);
@@ -3529,7 +3837,8 @@ namespace
 
 			if(m_bLightsDirty)
 				SetLightUniforms();
-			SetTexUniforms();
+			if(m_bTexDirty)
+				SetTexUniforms();
 		}
 
 		void SetLightUniforms()
@@ -3562,6 +3871,8 @@ namespace
 
 		void SetTexUniforms()
 		{
+			m_bTexDirty = FALSE;
+			m_nUVBuilds++;
 			FLOAT vTEX[16 * 4];
 			ZeroMemory( vTEX, sizeof(vTEX));
 
@@ -3646,14 +3957,14 @@ namespace
 			return GetFastOp( dwAlphaOp, pTSS[D3DTSS_ALPHAARG1], pTSS[D3DTSS_ALPHAARG2], m_vSTAGEBOUND[0], &pFAST[8], &pFAST[12]);
 		}
 
-		void SetPixelUniforms( BOOL bFast, const FLOAT *pFAST)
+		void SetPixelUniforms( BOOL bFast, const FLOAT *pFAST, bool outdoor)
 		{
 			if(bFast)
 				SendUniform( m_vFASTU, pFAST, 4);
 			else
 				SetStageUniforms();
 
-			SetPSUniforms();
+			SetPSUniforms(outdoor);
 		}
 
 		void SetStageUniforms()
@@ -3685,13 +3996,22 @@ namespace
 			SendUniform( m_vSTAGEU, vSTAGE, 16);
 		}
 
-		void SetPSUniforms()
+		void SetPSUniforms(bool outdoor)
 		{
 			FLOAT vPS[PS_PARAMS * 4];
 			ColorToVec4( m_vRS[D3DRS_TEXTUREFACTOR], &vPS[0]);
 			SetVec4( &vPS[4], m_vRS[D3DRS_ALPHATESTENABLE] ? 1.0f : 0.0f, FLOAT(m_vRS[D3DRS_ALPHAFUNC]), FLOAT(m_vRS[D3DRS_ALPHAREF] & 0xFF), m_vRS[D3DRS_SPECULARENABLE] ? 1.0f : 0.0f);
 			ColorToVec4( m_vRS[D3DRS_FOGCOLOR], &vPS[8]);
 			vPS[11] = m_vRS[D3DRS_FOGENABLE] ? 1.0f : 0.0f;
+			// Only the map's own fog on outdoor geometry. Preserve custom
+			// material fog (including black in additive and lightmap passes).
+			if(outdoor && m_vRS[D3DRS_FOGENABLE] &&
+				(m_vRS[D3DRS_FOGTABLEMODE] || m_vRS[D3DRS_FOGVERTEXMODE]) &&
+				((m_vRS[D3DRS_FOGCOLOR] ^ fogColor) & 0x00ffffff) == 0)
+			{
+				vPS[11] = 2.0f;
+				++m_fx.outdoorFogDraws;
+			}
 
 			for( int i=0; i<SHADER_STAGES; i++)
 			{
@@ -3717,6 +4037,12 @@ namespace
 
 		uint32_t GetSamplerFlags( int nStage)
 		{
+			if(WorldCapture().optimized && m_vSamplerValid[nStage])
+			{
+				if(WorldCapture().recording)
+					++WorldCapture().frame.samplerHits;
+				return m_vSamplerFlags[nStage];
+			}
 			DWORD *pSAMP = m_vSAMP[nStage];
 			uint32_t dwFlags = BGFX_SAMPLER_BORDER_COLOR(0);
 
@@ -3736,6 +4062,8 @@ namespace
 			if( pSAMP[D3DSAMP_MIPFILTER] != D3DTEXF_LINEAR )
 				dwFlags |= BGFX_SAMPLER_MIP_POINT;
 
+			m_vSamplerFlags[nStage] = dwFlags;
+			m_vSamplerValid[nStage] = true;
 			return dwFlags;
 		}
 
@@ -3800,7 +4128,7 @@ namespace
 			return BGFX_STATE_DEPTH_TEST_ALWAYS;
 		}
 
-		uint64_t GetState( D3DPRIMITIVETYPE nType, uint32_t *pFactor)
+		uint64_t GetState( D3DPRIMITIVETYPE nType, uint32_t *pFactor, bool worldMesh, bool actor)
 		{
 			uint64_t dwState = 0;
 			DWORD dwWrite = m_vRS[D3DRS_COLORWRITEENABLE];
@@ -3851,11 +4179,31 @@ namespace
 					dwOpA = GetBlendEquation(m_vRS[D3DRS_BLENDOPALPHA]);
 				}
 
+				// The X8 backbuffer has no application alpha. Its private HDR
+				// scene starts at 1; mark depth-writing skinned pixels with 0.
+				// RGB still uses the original source alpha for cutout borders.
+				if(worldMesh && (dwState & BGFX_STATE_WRITE_Z))
+				{
+					dwState |= BGFX_STATE_WRITE_A;
+					// Restore the non-actor mask if a closer prop occludes a character.
+					dwSrcA = actor ? BGFX_STATE_BLEND_ZERO : BGFX_STATE_BLEND_ONE;
+					dwDestA = actor ? BGFX_STATE_BLEND_ZERO : BGFX_STATE_BLEND_INV_SRC_ALPHA;
+					dwOpA = BGFX_STATE_BLEND_EQUATION_ADD;
+				}
+
 				dwState |= BGFX_STATE_BLEND_FUNC_SEPARATE( dwSrc, dwDest, dwSrcA, dwDestA) | BGFX_STATE_BLEND_EQUATION_SEPARATE( dwOp, dwOpA);
 
 				D3DCOLOR dwFactor = m_vRS[D3DRS_BLENDFACTOR];
 				*pFactor = (dwFactor << 8) | (dwFactor >> 24);
 			}
+			else if(actor && (dwState & BGFX_STATE_WRITE_Z))
+			{
+				dwState |= BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_FUNC_SEPARATE(
+					BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ZERO, BGFX_STATE_BLEND_ZERO, BGFX_STATE_BLEND_ZERO);
+			}
+
+			else if(worldMesh && (dwState & BGFX_STATE_WRITE_Z))
+				dwState |= BGFX_STATE_WRITE_A;
 
 			switch(nType)
 			{
@@ -3929,59 +4277,123 @@ namespace
 			return hr;
 		}
 
+		void PrepareUiTexture(CTTexture* texture) override
+		{
+			auto* tile = static_cast<CTTextureBGFX*>(texture);
+			if(tile && !tile->IsTarget())
+				tile->GetHandle();
+		}
+
+#include "TWorldEffectsBGFX.inl"
+
 		HRESULT SubmitDraw( D3DPRIMITIVETYPE nType, TLAYOUT& vLayout)
 		{
 			if( (m_nPerfTest & 4) && (vLayout.m_dwShader & 3) == 2 )
 				return Skip("perf test");
 
-			for( int i=0; i<SHADER_STAGES; i++)
-				m_vSTAGEBOUND[i] = m_pTEXTURE[i] && bgfx::isValid(((CTTextureBGFX *) m_pTEXTURE[i])->GetHandle());
+			// ffp_fs.sc stops at the first disabled color stage. Resolve live handles
+			// once per draw only: GetHandle may upload dirty data or recreate a target.
+			bgfx::TextureHandle handles[SHADER_STAGES];
+			int stages = 0;
+			for( ; stages < SHADER_STAGES && m_vTSS[stages][D3DTSS_COLOROP] != D3DTOP_DISABLE; ++stages)
+			{
+				auto *texture = static_cast<CTTextureBGFX *>(m_pTEXTURE[stages]);
+				if(texture)
+					handles[stages] = texture->GetHandle();
+				m_vSTAGEBOUND[stages] = texture && bgfx::isValid(handles[stages]);
+			}
+			for( int i=stages; i<SHADER_STAGES; ++i)
+				m_vSTAGEBOUND[i] = FALSE;
 
 			FLOAT vFAST[16];
 			BOOL bFast = GetFastStage(vFAST);
-			bgfx::ProgramHandle hProgram = GetProgram(vLayout.m_dwShader | (bFast ? PROGRAM_FAST : 0));
+			const bool geometry = m_fx.active && m_pRTARGET == m_pBACKBUF && (vLayout.m_dwShader & 3) != 1;
+			const bool surface = geometry && water;
+			const bool cutout = m_vRS[D3DRS_ALPHATESTENABLE] && m_vSTAGEBOUND[0] &&
+				(m_vRS[D3DRS_ALPHAFUNC] == D3DCMP_GREATER || m_vRS[D3DRS_ALPHAFUNC] == D3DCMP_GREATEREQUAL);
+			// Alpha testing alone also matches stonework, fences and tents.
+			// Check the actual stage-0 material per part, including mixed meshes.
+			const bool sway = geometry && casters && plantHeight > 0 && cutout &&
+				(vLayout.m_dwShader & 3) == 0 && m_pTEXTURE[0]->m_bWindFoliage;
+			const bool ridge = geometry && distant;
+			DWORD programKey = vLayout.m_dwShader | (surface ? PROGRAM_WATER : bFast ? PROGRAM_FAST : 0);
+			if(ridge || sway)
+			{
+				SetLandscape(ridge ? 1.0f : 2.0f);
+				programKey |= PROGRAM_LANDSCAPE;
+				if(ridge) ++m_fx.ridgeDraws;
+			}
+			bgfx::ProgramHandle hProgram = GetProgram(programKey);
 
 			if(!bgfx::isValid(hProgram))
 			{
 				return Skip("no program");
 			}
 
-			for( int i=0; i<SHADER_STAGES; i++)
+			for( int i=0; i<stages; ++i)
 			{
-				m_vSTAGEBOUND[i] = FALSE;
+				if(!m_vSTAGEBOUND[i])
+					continue;
 
-				if(m_pTEXTURE[i])
-				{
-					bgfx::TextureHandle hTexture = ((CTTextureBGFX *) m_pTEXTURE[i])->GetHandle();
-
-					if(bgfx::isValid(hTexture))
-					{
-						bgfx::setTexture( uint8_t(i), m_hSAMPLER[i], hTexture, (m_nPerfTest & 2) ? GetSamplerFlags(i) & ~uint32_t(BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC) : GetSamplerFlags(i));
-						m_vSTAGEBOUND[i] = TRUE;
-					}
-				}
+				uint32_t flags = GetSamplerFlags(i);
+				if(m_nPerfTest & 2)
+					flags &= ~uint32_t(BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC);
+				bgfx::setTexture( uint8_t(i), m_hSAMPLER[i], handles[i], flags);
+				m_nTextureBindings++;
 			}
 
 			SetVertexUniforms(vLayout.m_dwShader);
-			SetPixelUniforms( bFast, vFAST);
+			SetPixelUniforms( bFast, vFAST, geometry && exterior && casters && !distant && !surface);
 
 			uint32_t dwFactor;
-			uint64_t dwState = GetState( nType, &dwFactor);
+			const bool actor = geometry && casters && (vLayout.m_dwShader & 3) == 2;
+			uint64_t dwState = GetState( nType, &dwFactor, geometry && casters, actor);
 
 			if( m_nPerfTest & 8 )
 				dwState &= ~(BGFX_STATE_BLEND_MASK | BGFX_STATE_BLEND_EQUATION_MASK);
 			if( m_nPerfTest & 1 )
 				bgfx::setScissor( 0, 0, 1, 1);
 
-			bgfx::setState( dwState, dwFactor);
-			bgfx::submit( bgfx::ViewId(m_nView), hProgram);
+			if(ridge)
+			{
+				// Horizon tiles are not sorted. Let the closest ridge win even
+				// where multiple tiles overlap, independent of submission order.
+				dwState &= ~BGFX_STATE_DEPTH_TEST_MASK;
+				dwState |= BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LEQUAL;
+			}
+			if(surface)
+			{
+				bgfx::setTexture(4, m_fx.waterSampler, bgfx::getTexture(m_fx.snapshot), FX_LINEAR);
+				bgfx::setUniform(m_fx.sceneData, m_fx.data, 19);
+				dwState &= ~(BGFX_STATE_BLEND_MASK | BGFX_STATE_BLEND_EQUATION_MASK);
+				++m_fx.waterDraws;
+			}
+			float wind[4] = {};
+			if(sway)
+			{
+				SetVec4(wind, m_fx.data[55], rootY, 1.0f/plantHeight, fminf(0.16f, 0.075f*plantHeight));
+				++m_fx.windDraws;
+			}
+			SendUniform(m_fx.wind, wind, 1);
+			const bool cast = geometry && casters && (dwState & BGFX_STATE_WRITE_Z) &&
+				(dwState & BGFX_STATE_DEPTH_TEST_MASK) && (cutout || !m_vRS[D3DRS_ALPHABLENDENABLE] ||
+				(m_vRS[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA && m_vRS[D3DRS_DESTBLEND] == D3DBLEND_INVSRCALPHA));
+			bgfx::setState(dwState, dwFactor);
+			bgfx::submit(bgfx::ViewId(m_nView), hProgram, 0, cast ? BGFX_DISCARD_STATE : BGFX_DISCARD_ALL);
+			if(cast)
+			{
+				SubmitCascades(vLayout.m_dwShader, dwState, wind, cutout);
+				if(actor) ++m_fx.actorCasters;
+				if(sway) ++m_fx.foliageCasters;
+			}
 
 			if(m_pDUMP)
 				DumpDraw( nType, vLayout);
 			m_nDraws++;
 			if(bFast)
 				m_nFastDraws++;
-			m_vPERFSHOW.m_vVIEWDRAW[m_nView & 0xFF]++;
+			if(TPerfLaps().m_bEnabled)
+				m_vPERFSHOW.m_vVIEWDRAW[m_nView & 0xFF]++;
 
 			return D3D_OK;
 		}
@@ -3990,6 +4402,32 @@ namespace
 		// are written to %TEMP%\tclient-bgfx-dump.txt (states, textures, screen rectangle).
 		// Frame timings for the overlay. A frame is the time between two Presents; bgfx is
 		// the time spent in bgfx::frame (submitting to the driver), the game is the rest.
+		void AdvanceCapture()
+		{
+			auto& c = WorldCapture();
+			auto& upload = bgfx::tclientUploads();
+			upload = bgfx::TClientUploads{};
+			upload.trace = true;
+			if(c.compare)
+			{
+				DWORD now = GetTickCount();
+				if(!c.frame.inWorld || !c.start)
+					c.start = c.frame.inWorld ? now : 0;
+				const unsigned next = c.start ? TMin(7u, unsigned((now - c.start) / ((m_uploadCompare || m_stallCompare) ? 8000 : 4000))) : 0;
+				if(next != c.period)
+					fflush(m_pFrameCSV);
+				c.period = next;
+				const bool enabled = next == 7 || !(next & 1);
+				if(m_stallCompare)
+					c.smooth = upload.smooth = enabled;
+				else if(m_uploadCompare)
+					upload.enabled = enabled;
+				else
+					c.optimized = enabled;
+			}
+			c.frame = TWorldFrame{};
+		}
+
 		void UpdatePerf( int64_t nSubmit)
 		{
 			TPERFSHOW& v = m_vPERFSHOW;
@@ -3999,8 +4437,42 @@ namespace
 			if(v.m_nLast)
 			{
 				double fFrame = double(nNow - v.m_nLast) * 1000.0 / fFreq;
-				const bgfx::Stats *pStats = bgfx::getStats();
+				if(m_pFrameCSV)
+				{
+					const auto& c = WorldCapture();
+					const auto& frame = c.frame;
+					const auto& upload = bgfx::tclientUploads();
+					LARGE_INTEGER freq;
+					QueryPerformanceFrequency(&freq);
+					fprintf( m_pFrameCSV, "%.0f,%.0f,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%u,%u,%u,%u,%u,%u,%u,%u,%.0f,%d,%llu,%u,%u,%u,%u,%u",
+						fFrame * 1000.0, double(nNow - nSubmit) * 1000000.0 / fFreq,
+						m_nDraws, m_nFastDraws, m_nSkipped, UINT(m_nView + 1), g_vPERF.m_nTexUpload,
+						g_vPERF.m_nTexFailed, m_nTextureBindings, m_nUVBuilds,
+						c.frame.inWorld, m_stallCompare ? c.smooth : (m_uploadCompare ? upload.enabled : c.optimized), c.period, frame.fixed, frame.dynamic, frame.skinned,
+						frame.packed, frame.cameraHits, frame.samplerHits, frame.directLevels,
+						double(frame.objectTicks) * 1000000.0 / double(freq.QuadPart), m_uploadCompare || m_stallCompare,
+						static_cast<unsigned long long>(upload.bytes), upload.pooled, upload.dedicated,
+						upload.pages, upload.reused, upload.terrainRects);
+					const double cpu = 1000000.0 / double(freq.QuadPart);
+					const double hp = 1000000.0 / fFreq;
+					fprintf(m_pFrameCSV, ",%d,%u,%u,%u,%u,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f"
+						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f\n",
+						m_stallCompare, upload.bufferCopies, upload.pooledBuffers, upload.textureCreates,
+						frame.terrainBlocks, frame.game * cpu, frame.ui * cpu, frame.upload * cpu,
+						frame.terrainCheck * cpu, frame.terrainSelection * cpu, frame.terrainIndices * cpu,
+						frame.terrainTextures * cpu, upload.fenceWait * hp, upload.present * hp, upload.latency * hp,
+						upload.releases * hp, upload.textures * hp, upload.copies * hp, upload.buffers * hp,
+						upload.pipeline * hp, upload.queue * hp, upload.bufferCreates,
+						upload.maxBufferBytes, upload.bufferCreation * hp, upload.releasedResources, m_uiQuads, unsigned(m_uiPrepared), frame.panelPrepare * cpu);
+				}
 
+				if(!TPerfLaps().m_bEnabled)
+				{
+					v.m_nLast = nNow;
+					return;
+				}
+
+				const bgfx::Stats *pStats = bgfx::getStats();
 				v.m_fFrame += fFrame;
 				v.m_fMax = fFrame > v.m_fMax ? fFrame : v.m_fMax;
 				v.m_fSubmit += double(nNow - nSubmit) * 1000.0 / fFreq;
@@ -4025,10 +4497,6 @@ namespace
 				v.m_nStart = nNow;
 
 			v.m_nLast = nNow;
-			g_vPERF.m_nTexUpload = 0;
-			g_vPERF.m_nBufCreate = 0;
-			g_vPERF.m_qwTransient = 0;
-			g_vPERF.m_qwUpdate = 0;
 
 			if( !v.m_nFrames || double(nNow - v.m_nStart) < fFreq / 2.0 )
 				return;
@@ -4338,6 +4806,8 @@ namespace
 
 		DWORD m_vRS[RENDER_STATES];
 		DWORD m_vTSS[TEXTURE_STAGES][STAGE_STATES];
+		uint32_t m_vSamplerFlags[TEXTURE_STAGES];
+		bool m_vSamplerValid[TEXTURE_STAGES];
 		DWORD m_vSAMP[TEXTURE_STAGES][SAMPLER_STATES];
 		CTVertexDeclBGFX *m_pVDECL;
 		DWORD m_dwFVF;
@@ -4348,11 +4818,14 @@ namespace
 		D3DMATRIX m_vVIEW;
 		D3DMATRIX m_vPROJ;
 		D3DMATRIX m_vTEXMAT[TEXTURE_STAGES];
+		FLOAT m_vPackedWorld[MAX_WORLD * 12];
+		UINT m_nDirtyEnd;
 		UINT m_nWorldCount;
 		UINT m_nWorldSent;
 		BOOL m_bWorldDirty;
 		BOOL m_bCameraDirty;
 		BOOL m_bLightsDirty;
+		BOOL m_bTexDirty;
 		D3DXVECTOR3 m_vCAMERA;
 		std::map< DWORD, D3DLIGHT9> m_mapLIGHT;
 		std::map< DWORD, BOOL> m_mapLIGHTON;
@@ -4386,7 +4859,14 @@ namespace
 		int m_nPerfTest = 0;
 		UINT m_nDraws;
 		UINT m_nFastDraws;
+		bool m_stallCompare = false;
+		bool m_uploadCompare = false;
+		FILE *m_pFrameCSV = NULL;
+		UINT m_nTextureBindings = 0;
+		UINT m_nUVBuilds = 0;
 		UINT m_nSkipped;
+		UINT m_uiQuads = 0;
+		bool m_uiPrepared = false;
 		DWORD m_dwFlagPoll = 0;
 
 		// The overlay's frame timings, summed over half a second then shown as averages.

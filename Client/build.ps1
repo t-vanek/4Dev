@@ -1,12 +1,13 @@
 # Builds the client with CMake + Ninja inside a Visual Studio developer shell of the preset's
 # architecture (x86, or x64 for the *-x64 presets).
 #   .\Client\build.ps1 -Preset clang-x64          # 64-bit clang-cl build into build\clang-x64\bin\
-#   .\Client\build.ps1                  # Release build into build\msvc-x86\bin\TClient.exe
+#   .\Client\build.ps1                  # Release x64, SDL3 + bgfx, no D3D9
+#   .\Client\build.ps1 -Deploy          # stage in Game\x64; keep Game\TClient.exe for x86
 #   .\Client\build.ps1 -Preset msvc-x86 -Deploy   # also copies TClient.exe into Game\
 #   .\Client\build.ps1 -Preset clang-x86          # clang-cl build into build\clang-x86\bin\
 #   .\Client\build.ps1 -Preset clang-x64 -KeepGoing   # builds every file it can: all the errors
 param(
-    [string]$Preset = "msvc-x86",
+    [string]$Preset = "clang-nod3d9-x64",
     [switch]$Deploy,
     [switch]$Clean,
     [switch]$KeepGoing

@@ -367,6 +367,16 @@ CGameConfig::CGameConfig()
 void CGameConfig::Init()
 {
 	TCHAR szPath[MAX_PATH] = { 0 };
+#if defined(_WIN64) && defined(TCLIENT_NO_D3D9)
+	// The launcher starts x64\TClient.exe with the game data directory as its cwd.
+	// Resolve once, just like the relative Tcd and Data paths used at startup.
+	const DWORD length = ::GetFullPathName(_T("config.ini"), MAX_PATH, szPath, NULL);
+	if (length && length < MAX_PATH)
+	{
+		m_strPath = szPath;
+		return;
+	}
+#endif
 	::GetModuleFileName(NULL, szPath, MAX_PATH);
 
 	// The exe's folder: '\\' on Windows, '/' elsewhere.

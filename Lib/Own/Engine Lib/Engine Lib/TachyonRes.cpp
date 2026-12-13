@@ -1,6 +1,7 @@
 ﻿#include "StdAfx.h"
 #include <iostream>
 #include "TBufferedFile.h"
+#include "TWindMaterials.h"
 
 CD3DDevice *CTachyonRes::m_pDEVICE = NULL;
 CTachyonMedia CTachyonRes::m_MEDIA;
@@ -859,7 +860,9 @@ void CTachyonRes::LoadTEX( CString strGroupID)
 		MAPRES::iterator finder = pTRESDATA[dwFileID].find(dwPOS);
 		if( finder != pTRESDATA[dwFileID].end() )
 		{
-			m_mapTEXSRC.insert( MAPRES::value_type( dwID, (*finder).second));
+			auto* source = static_cast<CT3DTexture*>((*finder).second);
+			source->m_bWindFoliage = IsWindFoliage(dwID);
+			m_mapTEXSRC.insert( MAPRES::value_type( dwID, source));
 			pTRESDATA[dwFileID].erase(finder);
 		}
 

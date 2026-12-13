@@ -192,10 +192,11 @@ Wiring:
 
 | File | Source / origin | Purpose |
 |---|---|---|
-| `TClient.exe` | `Client/TClient.sln` → `TClient` (`CTClientApp`, MFC+DX9) | The game client itself |
+| `x64/TClient.exe` | `Client/build.ps1 -Deploy` | Default Windows client, SDL3 + bgfx. Keep the 32-bit DLLs below out of this folder. |
+| `TClient.exe` | `Client/build.ps1 -Preset msvc-x86 -Deploy` | Legacy x86 client |
 | `TClient.pdb` | Same build | Debug symbols; read at crash time by `CTMiniDump` |
 | `4Story.exe` | `Tools/TLauncher/` (classic MFC, `CStoryApp`/`CStoryDlg`) | Legacy launcher (patch + settings + Play) |
-| `TLauncher.Wpf.exe` | `Tools/TLauncher.Wpf/` + `Tools/TLauncher.Core/` (WPF, net10) | **Current** launcher (newest file). Reads `config.ini` `[Launcher]`, patches, then `Patcher.Launch(exePath=TClient.exe)`. See [[tlauncher-net]] |
+| `TLauncher.Wpf.exe` | `Tools/TLauncher.Wpf/` + `Tools/TLauncher.Core/` (WPF, net10) | **Current** launcher (newest file). Reads `config.ini` `[Launcher]`, patches, then `Patcher.Launch(exePath=x64\TClient.exe)`. See [[tlauncher-net]] |
 | `Uninstall.exe` + `Uninstall.ini` | Third-party installer — **no source in repo** | `Uninstall.ini` `[f]` = plaintext manifest of installed files under `Araz4Story PvP\` |
 | `dbghelp.dll` | Microsoft Debug Help Library (redist) | `CTMiniDump` (`Client/TClient/TMiniDump.cpp`) calls `MiniDumpWriteDump`; wired at `TClient.cpp:618` |
 | `GdiPlus.dll` | Microsoft GDI+ runtime (redist) | `GdiplusStartup` at `TClient.cpp:479`; used by `CD3DFont` text / image loading |

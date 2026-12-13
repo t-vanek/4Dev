@@ -111,17 +111,24 @@ public class GuildSkillTests
         Assert.Contains((MemberSkill, (byte)2, Now + 1000), Update(ca));
     }
 
-    [Fact]
-    public async Task ARunOutSkill_IsRenewedFor300PvPPoints_And31Days()
+    [Theory]
+    [InlineData(false)] // x64 and corrected x86 send a single skill ID
+    [InlineData(true)]  // legacy x86 also sent a second word
+    public async Task ARunOutSkill_IsRenewedFor300PvPPoints_And31Days(bool legacy)
     {
         var (h, a, ca, db) = await Setup(duty: 0);
         db.Member[(a.CharId, MemberSkill)] = new GuildSkillRow(MemberSkill, 1, 0);
         a.Char!.PvpUseablePoint = 350;
         await h.Service.DispatchWorldAsync(Cs(Msg.MW_GUILDINFO_REQ, w => { w.WriteUInt32(a.CharId); w.WriteUInt32(a.Key); }));
 
-        await h.Service.DispatchClientAsync(a, Action(1 /* GS_RENEW */, MemberSkill, 0));
-        Assert.True(h.World.Has(Msg.MW_GUILDSKILLACTION_REQ));
-        await h.Service.DispatchWorldAsync(WorldAck(a, 1, MemberSkill, 0));
+        ushort[] args = legacy ? [MemberSkill, 0] : [MemberSkill];
+        await h.Service.DispatchClientAsync(a, Action(1 /* GS_RENEW */, args));
+        var forwarded = new PacketReader(h.World.Last(Msg.MW_GUILDSKILLACTION_REQ)!);
+        forwarded.ReadUInt32(); forwarded.ReadUInt32();
+        Assert.Equal((byte)1, forwarded.ReadByte());
+        Assert.Equal((byte)args.Length, forwarded.ReadByte());
+        foreach (var arg in args) Assert.Equal(arg, forwarded.ReadUInt16());
+        await h.Service.DispatchWorldAsync(WorldAck(a, 1, args));
 
         Assert.Equal(50u, a.Char.PvpUseablePoint);
         long end = db.Member[(a.CharId, MemberSkill)].EndTime;
@@ -148,17 +155,20 @@ public class GuildSkillTests
         Assert.Contains(a.Char.Skills, k => k.SkillId == MemberSkill && k.Level == 2);
     }
 
-    [Fact]
-    public async Task AnOfficerSkill_IsTheDutysToBuy_AndTheGuildRereadsIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOfficerSkill_IsTheDutysToBuy_AndTheGuildRereadsIt(bool legacy)
     {
+        ushort[] args = legacy ? [ChiefSkill, 0] : [ChiefSkill];
         var (h, a, _, db) = await Setup(duty: 1);
         db.Guild[(Guild, ChiefSkill)] = new GuildSkillRow(ChiefSkill, 1, Now + 1000);
-        await h.Service.DispatchClientAsync(a, Action(0, ChiefSkill, 0));
+        await h.Service.DispatchClientAsync(a, Action(0, args));
         Assert.False(h.World.Has(Msg.MW_GUILDSKILLACTION_REQ));                    // a vice-chief may not
 
         a.Char!.GuildDuty = 2;
         await h.Service.DispatchWorldAsync(Cs(Msg.MW_GUILDINFO_REQ, w => { w.WriteUInt32(a.CharId); w.WriteUInt32(a.Key); }));
-        await h.Service.DispatchClientAsync(a, Action(0, ChiefSkill, 0));
+        await h.Service.DispatchClientAsync(a, Action(0, args));
         var r = new PacketReader(h.World.Last(Msg.MW_GUILDSKILLACTION_REQ)!);
         r.ReadUInt32(); r.ReadUInt32();
         Assert.Equal(((byte)0, (byte)2, ChiefSkill, (ushort)2), (r.ReadByte(), r.ReadByte(), r.ReadUInt16(), r.ReadUInt16()));   // its type for the world

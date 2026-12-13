@@ -47,6 +47,10 @@ foreach(_SDL_SUB AUDIO GPU RENDER CAMERA JOYSTICK HAPTIC HIDAPI SENSOR DIALOG TR
     set(SDL_${_SDL_SUB} OFF CACHE BOOL "" FORCE)
 endforeach()
 add_subdirectory("${TCLIENT_LIB_3RD}/SDL3" SDL3 EXCLUDE_FROM_ALL)
+if(WIN32 AND TCLIENT_NO_D3D9)
+    # SDL's public adapter query otherwise retains a D3D9 loader even with SDL_RENDER off.
+    target_compile_definitions(SDL3-static PRIVATE TCLIENT_NO_D3D9)
+endif()
 
 add_subdirectory("${TCLIENT_LIB_OWN}/TCML/TCML" TCML)
 add_subdirectory("${TCLIENT_LIB_OWN}/Engine Lib/Engine Lib" EngineLib)
@@ -56,5 +60,5 @@ add_subdirectory("${TCLIENT_LIB_OWN}/TChart/TChart" TChart)
 if(WIN32)
     add_subdirectory("${TCLIENT_LIB_OWN}/HwidLib/HwidLib" HwidLib)
 endif()
-option(TCLIENT_DEPLOY_TO_GAME "Copy TClient.exe into the Game folder after building" OFF)
+option(TCLIENT_DEPLOY_TO_GAME "Deploy TClient.exe to Game/x64 (Windows x64) or Game (legacy)" OFF)
 add_subdirectory(TClient)

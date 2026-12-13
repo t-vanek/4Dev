@@ -910,7 +910,7 @@ public:
 
 
 	
-	void SendCS_GUILDSKILLACTION_REQ(BYTE bAction, WORD wParam[]);
+	void SendCS_GUILDSKILLACTION_REQ(BYTE bAction, WORD wSkillID);
 	void SendCS_ARENAINFO_REQ(BYTE Arena);
 	void SendCS_ARENARANKING_REQ(BYTE Arena);
 public:

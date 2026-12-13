@@ -10,6 +10,7 @@
 
 struct TPERFLAPS
 {
+	bool m_bEnabled; // Enabled at device creation by TCLIENT_BGFX_PROFILE=1.
 	const char *m_vNAME[TPERF_MAX_LAPS];
 	LONGLONG m_vTICKS[TPERF_MAX_LAPS];
 	LONGLONG m_nLast;
@@ -51,6 +52,8 @@ inline int TPerfLapID( const char *pName)
 inline void TPerfLap( int nLap)
 {
 	TPERFLAPS& v = TPerfLaps();
+	if(!v.m_bEnabled)
+		return;
 	LONGLONG nNow = TPerfNow();
 
 	if( nLap >= 0 && v.m_nLast )
@@ -65,7 +68,7 @@ inline void TPerfLap( int nLap)
 class CTPerfZone
 {
 public:
-	CTPerfZone( int nZone) : m_nZone(nZone), m_nStart(TPerfNow()) {}
+	CTPerfZone( int nZone) : m_nZone(TPerfLaps().m_bEnabled ? nZone : -1), m_nStart(m_nZone >= 0 ? TPerfNow() : 0) {}
 
 	~CTPerfZone()
 	{
@@ -89,7 +92,7 @@ inline int TPerfCountID( const char *pName)
 	return v.m_nCounts++;
 }
 
-#define TPERF_COUNT( name, n)	do { static const int s_nPerfCount = TPerfCountID(name); if( s_nPerfCount >= 0 ) TPerfLaps().m_vCOUNT[s_nPerfCount] += (n); } while(0)
+#define TPERF_COUNT( name, n)	do { static const int s_nPerfCount = TPerfCountID(name); if( TPerfLaps().m_bEnabled && s_nPerfCount >= 0 ) TPerfLaps().m_vCOUNT[s_nPerfCount] += (n); } while(0)
 
 #define TPERF_CAT2( a, b)	a##b
 #define TPERF_CAT( a, b)		TPERF_CAT2( a, b)

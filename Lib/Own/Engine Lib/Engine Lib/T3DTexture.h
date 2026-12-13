@@ -6,6 +6,7 @@ class CT3DTexture
 public:
 	LPBYTE m_pTDATA;
 	BYTE m_bEnabled;
+	bool m_bWindFoliage = false;
 
 public:
 	LPTTEXTURE GetTEX();

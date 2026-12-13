@@ -94,6 +94,7 @@ LPTTEXTURE CT3DTexture::GetTEX()
 
 	if( FAILED(hr) || !pTEX )
 		return NULL;
+	pTEX->m_bWindFoliage = m_bWindFoliage;
 	ReleaseDATA();
 
 	m_pTDATA = (LPBYTE) pTEX;
@@ -120,6 +121,7 @@ void CT3DTexture::LoadT3DTEX( LPBYTE pDATA,
 
 void CT3DTexture::ReleaseDATA()
 {
+	m_bWindFoliage = false;
 	if(m_pTDATA)
 		if(!m_bEnabled)
 		{

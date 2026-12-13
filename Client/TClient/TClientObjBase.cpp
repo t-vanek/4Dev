@@ -1,4 +1,5 @@
 ﻿#include "stdafx.h"
+#include "TWorldFrame.h"
 #include "TClientGame.h"
 #include "TClientWnd.h"
 
@@ -2883,7 +2884,33 @@ void CTClientObjBase::ResetVisible(CTClientCAM *pCamera,
 			D3DXVECTOR3 vU = pCamera->m_vTarget - pCamera->m_vPosition;
 			D3DXVECTOR3 vA = vPOS - pCamera->m_vPosition;
 
-			vU /= D3DXVec3Length(&vU);
+			// Trees, scenery and actors in this pass share the camera. Key by
+			// direction and FOV so another view in the same frame stays correct.
+			struct CameraCache
+			{
+				D3DXVECTOR3 direction, unit;
+				FLOAT fov, tangent;
+				bool valid;
+			};
+			static thread_local CameraCache cache = {};
+			if(WorldCapture().optimized)
+			{
+				if(!cache.valid || cache.direction.x != vU.x || cache.direction.y != vU.y ||
+					cache.direction.z != vU.z || cache.fov != pCamera->m_fFOV)
+				{
+					cache.direction = vU;
+					cache.unit = vU;
+					cache.unit /= D3DXVec3Length(&vU);
+					cache.fov = pCamera->m_fFOV;
+					cache.tangent = tanf(cache.fov / 2.0f);
+					cache.valid = true;
+				}
+				else if(WorldCapture().recording && !m_bDynamicOBJ)
+					++WorldCapture().frame.cameraHits;
+				vU = cache.unit;
+			}
+			else
+				vU /= D3DXVec3Length(&vU);
 			fDIST = D3DXVec3Dot(&vA, &vU);
 
 			if (m_fCamDIST < m_fSight || fDIST + m_fSight > 0.5f)
@@ -2891,7 +2918,7 @@ void CTClientObjBase::ResetVisible(CTClientCAM *pCamera,
 				vA = pCamera->m_vPosition + fDIST * vU - vPOS;
 
 				FLOAT fLength = D3DXVec3Length(&vA) - m_fSight;
-				FLOAT fHeight = fDIST * tanf(pCamera->m_fFOV / 2.0f);
+				FLOAT fHeight = fDIST * (WorldCapture().optimized ? cache.tangent : tanf(pCamera->m_fFOV / 2.0f));
 				FLOAT fWidth = fHeight * pCamera->m_fWidth / pCamera->m_fHeight;
 
 				m_bVisible = sqrtf(fHeight * fHeight + fWidth * fWidth) > fLength ? TRUE : FALSE;

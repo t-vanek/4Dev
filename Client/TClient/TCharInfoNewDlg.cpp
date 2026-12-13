@@ -1,5 +1,6 @@
 ﻿#include "StdAfx.h"
 #include "TCharInfoNewDlg.h"
+#include "TWorldEffects.h"
 #include "TClientGame.h"
 #include "Resource.h"
 #include "TCharInfoNewInner.h"
@@ -179,8 +180,50 @@ CTCharNewDlg::~CTCharNewDlg()
 }
 
 
+// Prepare at most one label or image tile per frame on the render thread.
+// No hidden Render(), visibility changes, animation ticks or UI callbacks.
+void CTCharNewDlg::PreparePanelTile(TWorldEffects& effects)
+{
+	if(m_panelReady) return;
+	if(m_prepareChild >= m_kids.size())
+	{
+		m_panelReady = true;
+		return;
+	}
+	// The panel owns its children. Never keep child pointers or iterators
+	// across frames, as controls can be removed or reordered.
+	auto it = m_kids.begin();
+	std::advance(it, m_prepareChild);
+	TComponent* child = *it;
+	if(child)
+	{
+		auto* images = child->m_pEnable;
+		auto* image = images && images->m_vImage.size() == 1 ? images->m_vImage[0] : nullptr;
+		if(image && image->GetT3DTEX() && m_preparePart < image->GetPartCount())
+		{
+			auto* tile = image->GetT3DTEX()[m_preparePart++];
+			if(tile) effects.PrepareUiTexture(tile->GetTEX());
+			return;
+		}
+		// MakeText matches the normal TextOut cache key. Changed, wrapped
+		// or formatted text still follows the regular layout and draw path.
+		if(child->m_pFont && child->m_pGDIFont && !child->m_strText.IsEmpty() &&
+			child->m_strText.GetLength() <= 64 && child->m_strText.FindOneOf("\r\n") < 0)
+		{
+			CRect rect(0,0,0,0);
+			child->m_pFont->MakeText(m_pDevice->m_pDevice, child->m_strText, rect,
+				DT_CALCRECT, child->m_ptHide);
+		}
+	}
+	m_preparePart = 0;
+	++m_prepareChild;
+}
+
 void CTCharNewDlg::ResetCHAR()
 {
+	m_panelReady = false;
+	m_prepareChild = 0;
+	m_preparePart = 0;
 	m_vCHAR.Release();
 }
 
@@ -425,6 +468,7 @@ HRESULT CTCharNewDlg::Render( DWORD dwTickCount)
 {
 	if( IsVisible() )
 	{
+		m_panelReady = true;
 		CTClientChar* pMainChar = CTClientGame::GetInstance()->GetMainChar();
 
 		m_vTCHARADV[TCHARADV_NAME]->m_strText = pMainChar->GetName();

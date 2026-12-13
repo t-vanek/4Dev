@@ -1,10 +1,14 @@
-$input v_color0, v_color1, v_texcoord0, v_texcoord1, v_fog
+$input v_color0, v_color1, v_texcoord0, v_texcoord1, v_fog, v_world
 
 // Direct3D 9 fixed-function pixel processing for the bgfx backend: four
 // texture stages (D3DTOP operations on D3DTA arguments), specular add, fog and
 // alpha test.
 
 #include <bgfx_shader.sh>
+#include "map_fog.sh"
+#if defined(LANDSCAPE)
+#include "landscape.sh"
+#endif
 
 SAMPLER2D(s_tex0, 0);
 SAMPLER2D(s_tex1, 1);
@@ -183,7 +187,7 @@ void main()
 		vCurrent.xyz = clamp( vCurrent.xyz + vSpecular.xyz, 0.0, 1.0);
 
 	if( u_tPS[2].w > 0.5 )
-		vCurrent.xyz = mix( u_tPS[2].xyz, vCurrent.xyz, v_fog);
+		vCurrent.xyz = mapFog(vCurrent.xyz,u_tPS[2],v_fog);
 
 	if( vParams.x > 0.5 )
 	{
@@ -204,5 +208,8 @@ void main()
 			discard;
 	}
 
+#if defined(LANDSCAPE)
+	vCurrent.rgb = landscapeMaterial(vCurrent.rgb,v_world);
+#endif
 	gl_FragColor = vCurrent;
 }
