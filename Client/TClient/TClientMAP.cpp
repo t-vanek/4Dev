@@ -71,7 +71,6 @@ CTClientMAP::CTClientMAP()
 		m_vTSILHOUETTE[i].m_vTOBJ.clear();
 		m_vBIGOBJ[i].m_vTOBJ.clear();
 
-		m_mapTHEIGHTINFO[i].clear();
 		m_vDRAWOBJ[i].clear();
 		m_vTBSP[i].clear();
 
@@ -506,25 +505,19 @@ void CTClientMAP::GetCollisionOBJ( LPVTOBJBASE pTCOLLISION,
 								   BYTE bINDEX,
 								   DWORD dwINDEX)
 {
-	MAPTHEIGHTINFO::iterator itTHEIGHT = m_mapTHEIGHTINFO[m_pMAP->m_bUNIT[bINDEX]].find(dwINDEX);
-
-	if( itTHEIGHT != m_mapTHEIGHTINFO[m_pMAP->m_bUNIT[bINDEX]].end() )
+	const auto objects = m_mapTHEIGHTINFO[m_pMAP->m_bUNIT[bINDEX]].find(dwINDEX);
+	for (DWORD i = 0; i < objects.count; ++i)
 	{
-		int nCount = INT((*itTHEIGHT).second->size());
+		DWORD dwID = objects[i];
 
-		for( int i=0; i<nCount; i++)
+		if( pTINDEX->find(dwID) == pTINDEX->end() )
 		{
-			DWORD dwID = (*itTHEIGHT).second->at(i);
+			MAPOBJECT::iterator itTOBJ = pTINST->find(dwID);
 
-			if( pTINDEX->find(dwID) == pTINDEX->end() )
+			if( itTOBJ != pTINST->end() )
 			{
-				MAPOBJECT::iterator itTOBJ = pTINST->find(dwID);
-
-				if( itTOBJ != pTINST->end() )
-				{
-					pTCOLLISION->push_back((CTClientObjBase *) (*itTOBJ).second);
-					pTINDEX->insert( MAPDWORD::value_type( dwID, dwID));
-				}
+				pTCOLLISION->push_back((CTClientObjBase *) (*itTOBJ).second);
+				pTINDEX->insert( MAPDWORD::value_type( dwID, dwID));
 			}
 		}
 	}
@@ -533,17 +526,7 @@ void CTClientMAP::GetCollisionOBJ( LPVTOBJBASE pTCOLLISION,
 BOOL CTClientMAP::CheckCollisionOBJ( BYTE bINDEX,
 								   DWORD dwINDEX)
 {
-	MAPTHEIGHTINFO::iterator itTHEIGHT = m_mapTHEIGHTINFO[m_pMAP->m_bUNIT[bINDEX]].find(dwINDEX);
-
-	if( itTHEIGHT != m_mapTHEIGHTINFO[m_pMAP->m_bUNIT[bINDEX]].end() )
-	{
-		int nCount = INT((*itTHEIGHT).second->size());
-
-		if( nCount > 0 )
-			return TRUE;
-	}
-
-	return FALSE;
+	return m_mapTHEIGHTINFO[m_pMAP->m_bUNIT[bINDEX]].find(dwINDEX).count != 0;
 }
 
 void CTClientMAP::GetCollisionNPC( LPVTOBJBASE pTCOLLISION,
@@ -968,8 +951,12 @@ void CTClientMAP::LoadMAPOBJ( CD3DDevice *pDevice,
 
 	if( bLoadNOW && (!pTAPP->m_bWait || !pTAPP->m_qTLOADCMD.empty()) )
 	{
+		auto& trace = WorldCapture();
+		const auto start = trace.recording ? TPerfNow() : 0;
 		pTAPP->ExitLoadThread(FALSE);
 		pTAPP->CreateLoadThread();
+		if (trace.recording)
+			trace.frame.mapWait += TPerfNow() - start;
 	}
 }
 
@@ -3011,13 +2998,21 @@ void CTClientMAP::ResetTMAP( CD3DDevice *pDevice,
   pCamera->m_vPosition = vPOS;
  }
 
+ auto& trace = WorldCapture();
+ const auto start = trace.recording ? TPerfNow() : 0;
  LoadMAPOBJ( pDevice, bLoadNOW || HasEXTCell(&pCamera->m_vTarget));
+ const auto loaded = trace.recording ? TPerfNow() : 0;
  CheckMAPOBJ(
   pDevice,
   &pCamera->m_vTarget,
   bUPDATE);
 
  ResetVisibleOBJ( pDevice, pCamera, dwTick);
+ if (trace.recording)
+ {
+  trace.frame.mapLoad += loaded - start;
+  trace.frame.mapVisible += TPerfNow() - loaded;
+ }
 }
 
 BYTE CTClientMAP::ResetVB( CD3DDevice *pDevice,
@@ -4340,15 +4335,7 @@ void CTClientMAP::ClearTBSP( BYTE bINDEX)
 
 void CTClientMAP::ClearTHEIGHTINFO( BYTE bINDEX)
 {
-	MAPTHEIGHTINFO::iterator itHEIGHT;
-
-	for( itHEIGHT = m_mapTHEIGHTINFO[bINDEX].begin(); itHEIGHT != m_mapTHEIGHTINFO[bINDEX].end(); itHEIGHT++)
-	{
-		(*itHEIGHT).second->clear();
-		delete (*itHEIGHT).second;
-	}
-
-	m_mapTHEIGHTINFO[bINDEX].clear();
+	m_mapTHEIGHTINFO[bINDEX] = terrain::Heights{};
 }
 
 void CTClientMAP::ClearTSILHOUETTE( BYTE bINDEX)
@@ -4367,39 +4354,15 @@ void CTClientMAP::ClearBIGOBJ( BYTE bINDEX)
 	m_vBIGOBJ[bINDEX].m_wCount = 0;
 }
 
-void CTClientMAP::LoadTHEIGHTINFO( LPMAPTHEIGHTINFO pTHEIGHTINFO,
-								   WORD wUnitID)
+void CTClientMAP::LoadTHEIGHTINFO(terrain::Heights *pTHEIGHTINFO, WORD wUnitID)
 {
-	CString strFile;
-	strFile = CTChart::Format( TSTR_FMT_HEIGHTFILE, MAKELONG( wUnitID, m_wMapID));
+	CString strFile = CTChart::Format(TSTR_FMT_HEIGHTFILE, MAKELONG(wUnitID, m_wMapID));
 	TRY
 	{
-		CFile file( LPCSTR(strFile), CFile::modeRead|CFile::typeBinary);
-		DWORD dwCount = 0;
-		WORD wUseless = 0;
-		file.Read( &wUseless, sizeof(WORD));
-		file.Read( &dwCount, sizeof(DWORD));
-
-		for( DWORD i=0; i<dwCount; i++)
-		{
-			LPVECTORDWORD pTINFO = new VECTORDWORD();
-			DWORD dwObjCount;
-			DWORD dwPosID;
-
-			file.Read( &dwPosID, sizeof(DWORD));
-			file.Read( &dwObjCount, sizeof(DWORD));
-
-			for( DWORD j=0; j< dwObjCount; j++)
-			{
-				DWORD dwObjID;
-
-				file.Read( &dwObjID, sizeof(DWORD));
-				pTINFO->push_back(dwObjID);
-			}
-
-			pTHEIGHTINFO->insert( MAPTHEIGHTINFO::value_type( dwPosID, pTINFO));
-
-		}
+		CFile file(LPCSTR(strFile), CFile::modeRead | CFile::typeBinary);
+		terrain::Heights data;
+		if (data.read(file) && data.parse(wUnitID))
+			*pTHEIGHTINFO = std::move(data);
 	}
 	CATCH_ALL(e)
 	{
@@ -4788,7 +4751,7 @@ void CTClientMAP::DoTLOADCMD_OBJ( CD3DDevice *pDevice,
 								  CTClientApp *pTAPP,
 								  LPTLOADOBJ pTINFO)
 {
-	MAPTHEIGHTINFO mapTHEIGHTINFO[9];
+	terrain::Heights mapTHEIGHTINFO[9];
 	CTClientPath vTNODE[9];
 
 	VTPATHFLAG vTFLAG[9];
@@ -4798,7 +4761,6 @@ void CTClientMAP::DoTLOADCMD_OBJ( CD3DDevice *pDevice,
 
 	for( int i=0; i<9; i++)
 	{
-		mapTHEIGHTINFO[i].clear();
 		vTFLAG[i].clear();
 		vTNPC[i].clear();
 		vTBSP[i].clear();
@@ -4846,7 +4808,6 @@ void CTClientMAP::DoTLOADCMD_OBJ( CD3DDevice *pDevice,
 		{
 			BYTE bINDEX = BYTE(HIWORD(pTINFO->m_vUnitID[i]));
 			WORD wUnitID = LOWORD(pTINFO->m_vUnitID[i]);
-			MAPTHEIGHTINFO::iterator itHEIGHT;
 
 			BYTE bUnitX = LOBYTE(wUnitID);
 			BYTE bUnitZ = HIBYTE(wUnitID);
@@ -4863,9 +4824,7 @@ void CTClientMAP::DoTLOADCMD_OBJ( CD3DDevice *pDevice,
 			ClearTFLAG(wUnitID);
 			ClearTBSP(bINDEX);
 
-			for( itHEIGHT = mapTHEIGHTINFO[bINDEX].begin(); itHEIGHT != mapTHEIGHTINFO[bINDEX].end(); itHEIGHT++)
-				m_mapTHEIGHTINFO[bINDEX].insert( MAPTHEIGHTINFO::value_type( (*itHEIGHT).first, (*itHEIGHT).second));
-			mapTHEIGHTINFO[bINDEX].clear();
+			m_mapTHEIGHTINFO[bINDEX] = std::move(mapTHEIGHTINFO[bINDEX]);
 
 			m_vTNODE[bINDEX].LoadTPATH(&vTNODE[bINDEX]);
 			m_vTNODE[bINDEX].m_fLengthX = fUnitLength;
@@ -4918,15 +4877,6 @@ void CTClientMAP::DoTLOADCMD_OBJ( CD3DDevice *pDevice,
 
 	for(auto i=0; i<9; i++)
 	{
-		MAPTHEIGHTINFO::iterator itHEIGHT;
-
-		for( itHEIGHT = mapTHEIGHTINFO[i].begin(); itHEIGHT != mapTHEIGHTINFO[i].end(); itHEIGHT++)
-		{
-			(*itHEIGHT).second->clear();
-			delete (*itHEIGHT).second;
-		}
-		mapTHEIGHTINFO[i].clear();
-
 		while(!vTNPC[i].empty())
 		{
 			delete vTNPC[i].back();

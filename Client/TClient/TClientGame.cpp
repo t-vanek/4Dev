@@ -5750,26 +5750,7 @@ BYTE CTClientGame::GetTNODELOCALPORTAL( LPTNPCPORTAL *pTRESULT,
 						if(pTFROMPATH)
 							if(!pTFROMPATH->m_vTPATH.empty())
 							{
-								MAPTPATHDATA::iterator itTPATH = pTPATH->m_mapTPATH.find(pTFROMPATH->m_vTPATH.back());
-
-								if( itTPATH != pTPATH->m_mapTPATH.end() )
-								{
-									LPMAPTPATHINFO pTLOCAL = (*itTPATH).second;
-
-									if(pTLOCAL)
-									{
-										MAPTPATHINFO::iterator itTINFO = pTLOCAL->find(pTFROMPATH->m_vTPATH.front());
-
-										if( itTINFO != pTLOCAL->end() )
-											pTFROMPATH = (*itTINFO).second;
-										else
-											pTFROMPATH = NULL;
-									}
-									else
-										pTFROMPATH = NULL;
-								}
-								else
-									pTFROMPATH = NULL;
+								pTFROMPATH = pTPATH->GetRoute(pTFROMPATH->m_vTPATH.back(), pTFROMPATH->m_vTPATH.front());
 							}
 							else
 								pTFROMPATH = NULL;

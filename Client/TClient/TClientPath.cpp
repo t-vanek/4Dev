@@ -7,7 +7,6 @@ CTClientPath::CTClientPath()
 		m_mapTPATHCASH[i].clear();
 
 	m_mapTPOINT.clear();
-	m_mapTPATH.clear();
 	m_vTBLOCK.clear();
 
 	m_fLengthX = 0.0f;
@@ -28,125 +27,38 @@ void CTClientPath::LoadTPATH( CString strFileName)
 	TRY
 	{
 		CFile file( LPCSTR(strFileName), CFile::modeRead|CFile::typeBinary);
-		CArchive ar( &file, CArchive::load);
-
-		DWORD dwCount;
-		ar >> dwCount;
-
-		for( DWORD i=0; i<dwCount; i++)
-		{
-			T2DPOINT lPoint;
-			WORD wPointID;
-
-			ar  >> wPointID
-				>> lPoint;
-
-			m_mapTPOINT.insert( MAPT2DPOINT::value_type( wPointID, lPoint));
-		}
-		ar >> dwCount;
-
-		for(auto i=0; i<dwCount; i++)
-		{
-			DWORD dwTBLOCK;
-			ar >> dwTBLOCK;
-
-			m_vTBLOCK.push_back(dwTBLOCK);
-		}
-		ar >> dwCount;
-
-		for(auto i=0; i<dwCount; i++)
-		{
-			WORD wPointID;
-			DWORD dwPATH;
-
-			ar  >> wPointID
-				>> dwPATH;
-
-			if(dwPATH)
-			{
-				LPMAPTPATHINFO pTINFO = new MAPTPATHINFO();
-
-				for( DWORD j=0; j<dwPATH; j++)
-				{
-					LPTPATHINFO pTPATH = new TPATHINFO();
-					WORD wTargetID;
-					DWORD dwNODE;
-
-					ar  >> wTargetID
-						>> pTPATH->m_fDIST
-						>> dwNODE;
-
-					for( DWORD k=0; k<dwNODE; k++)
-					{
-						WORD wNodeID;
-						ar >> wNodeID;
-
-						pTPATH->m_vTPATH.push_back(wNodeID);
-					}
-
-					pTINFO->insert( MAPTPATHINFO::value_type( wTargetID, pTPATH));
-				}
-				m_mapTPATH.insert( MAPTPATHDATA::value_type( wPointID, pTINFO));
-
-			}
-		}
+		terrain::Paths paths;
+		if (paths.read(file) && paths.parse(m_mapTPOINT, m_vTBLOCK))
+			m_routes = std::move(paths);
+		else
+			ReleaseTPATH();
 	}
 	CATCH_ALL(e)
 	{
+		ReleaseTPATH();
 	}
 	END_CATCH_ALL
 }
 
 void CTClientPath::LoadTPATH( CTClientPath *pTPATH)
 {
-	MAPTPATHDATA::iterator itTPATH;
-	MAPT2DPOINT::iterator itTPOINT;
 	ReleaseTPATH();
-
-	for( itTPOINT = pTPATH->m_mapTPOINT.begin(); itTPOINT != pTPATH->m_mapTPOINT.end(); itTPOINT++)
-		m_mapTPOINT.insert( MAPT2DPOINT::value_type( (*itTPOINT).first, (*itTPOINT).second));
-
-	for( itTPATH = pTPATH->m_mapTPATH.begin(); itTPATH != pTPATH->m_mapTPATH.end(); itTPATH++)
-		m_mapTPATH.insert( MAPTPATHDATA::value_type( (*itTPATH).first, (*itTPATH).second));
-
-	for( int i=0; i<INT(pTPATH->m_vTBLOCK.size()); i++)
-		m_vTBLOCK.push_back(pTPATH->m_vTBLOCK[i]);
+	m_mapTPOINT.swap(pTPATH->m_mapTPOINT);
+	m_vTBLOCK.swap(pTPATH->m_vTBLOCK);
+	m_routes = std::move(pTPATH->m_routes);
 
 	m_fLengthX = pTPATH->m_fLengthX;
 	m_fLengthZ = pTPATH->m_fLengthZ;
 	m_fBaseX = pTPATH->m_fBaseX;
 	m_fBaseZ = pTPATH->m_fBaseZ;
 
-	for(auto i=0; i<TPATH_CASH_COUNT; i++)
-		pTPATH->m_mapTPATHCASH[i].clear();
-
-	pTPATH->m_mapTPOINT.clear();
-	pTPATH->m_mapTPATH.clear();
-	pTPATH->m_vTBLOCK.clear();
 	pTPATH->ReleaseTPATH();
 }
 
 void CTClientPath::ReleaseTPATH()
 {
-	MAPTPATHDATA::iterator itTPATH;
-
-	for( itTPATH = m_mapTPATH.begin(); itTPATH != m_mapTPATH.end(); itTPATH++)
-	{
-		LPMAPTPATHINFO pTINFO = (*itTPATH).second;
-
-		if(pTINFO)
-		{
-			MAPTPATHINFO::iterator itTINFO;
-
-			for( itTINFO = pTINFO->begin(); itTINFO != pTINFO->end(); itTINFO++)
-				if((*itTINFO).second)
-					delete (*itTINFO).second;
-
-			pTINFO->clear();
-			delete pTINFO;
-		}
-	}
-
+	m_decoded.clear();
+	m_routes = terrain::Paths{};
 	for( int i=0; i<TPATH_CASH_COUNT; i++)
 		m_mapTPATHCASH[i].clear();
 
@@ -156,7 +68,6 @@ void CTClientPath::ReleaseTPATH()
 	m_fBaseZ = 0.0f;
 
 	m_mapTPOINT.clear();
-	m_mapTPATH.clear();
 	m_vTBLOCK.clear();
 }
 
@@ -184,14 +95,30 @@ void CTClientPath::BuildTSTARTPOINT( LPD3DXVECTOR3 pTPOS,
 {
 	if( nCashIndex < 0 || nCashIndex >= TPATH_CASH_COUNT )
 		return;
-	MAPTPATHDATA::iterator itTPATH;
 
 	T2DPOINT lPoint = GetT2DPOINT(pTPOS);
 	m_mapTPATHCASH[nCashIndex].clear();
 
-	for( itTPATH = m_mapTPATH.begin(); itTPATH != m_mapTPATH.end(); itTPATH++)
-		if(CanMove( lPoint, (*itTPATH).first))
-			m_mapTPATHCASH[nCashIndex].insert( MAPTPATHDATA::value_type( (*itTPATH).first, (*itTPATH).second));
+	for (const auto& entry : m_routes.rows)
+		if (CanMove(lPoint, entry.first))
+			m_mapTPATHCASH[nCashIndex].push_back(entry.first);
+}
+
+// Callers keep pointers to paths. Map nodes stay stable until ReleaseTPATH.
+LPTPATHINFO CTClientPath::GetRoute(WORD source, WORD target)
+{
+	auto row = m_routes.rows.find(source);
+	if (row == m_routes.rows.end())
+		return nullptr;
+	const auto& routes = row->second;
+	auto it = std::lower_bound(routes.begin(), routes.end(), target,
+		[](const terrain::Paths::Route& route, WORD id) { return route.target < id; });
+	if (it == routes.end() || it->target != target)
+		return nullptr;
+	auto result = m_decoded.try_emplace(it->offset);
+	if (result.second)
+		m_routes.decode(*it, result.first->second);
+	return &result.first->second;
 }
 
 BYTE CTClientPath::FindTPATH( LPTPATHINFO *pTPATHINFO,
@@ -201,7 +128,8 @@ BYTE CTClientPath::FindTPATH( LPTPATHINFO *pTPATHINFO,
 {
 	if( nCashIndex < 0 || nCashIndex >= TPATH_CASH_COUNT )
 		return FALSE;
-	MAPTPATHDATA::iterator itTPATH;
+	WORD bestSource = 0, bestTarget = 0;
+	bool hasPath = false;
 	(*pTPATHINFO) = NULL;
 
 	T2DPOINT lFrom = GetT2DPOINT(pTSTART);
@@ -211,26 +139,23 @@ BYTE CTClientPath::FindTPATH( LPTPATHINFO *pTPATHINFO,
 	FLOAT fDirect = bDirect ? GetLineLength( lFrom, lTo) : 0.0f;
 	FLOAT fDIST = fDirect;
 
-	for( itTPATH = m_mapTPATHCASH[nCashIndex].begin(); itTPATH != m_mapTPATHCASH[nCashIndex].end(); itTPATH++)
+	for (WORD source : m_mapTPATHCASH[nCashIndex])
 	{
-		MAPT2DPOINT::iterator itTPOINT = m_mapTPOINT.find((*itTPATH).first);
+		MAPT2DPOINT::iterator itTPOINT = m_mapTPOINT.find(source);
 
 		if( itTPOINT != m_mapTPOINT.end() )
 		{
 			T2DPOINT lPoint = (*itTPOINT).second;
 			FLOAT fLocal = GetLineLength( lFrom, lPoint);
 
-			if( fLocal < fDIST || (!bDirect && !(*pTPATHINFO)) )
+			if( fLocal < fDIST || (!bDirect && !hasPath) )
 			{
-				LPMAPTPATHINFO pTPATH = (*itTPATH).second;
-				MAPTPATHINFO::iterator itTINFO;
-
 				FLOAT fLAST = 0.0f;
 				BYTE bFind = FALSE;
 
-				for( itTINFO = pTPATH->begin(); itTINFO != pTPATH->end(); itTINFO++)
+				for (const auto& route : m_routes.rows.at(source))
 				{
-					MAPT2DPOINT::iterator itTLAST = m_mapTPOINT.find((*itTINFO).first);
+					MAPT2DPOINT::iterator itTLAST = m_mapTPOINT.find(route.target);
 
 					if( itTLAST != m_mapTPOINT.end() )
 					{
@@ -239,7 +164,9 @@ BYTE CTClientPath::FindTPATH( LPTPATHINFO *pTPATHINFO,
 
 						if( (fLocalLast < fLAST || !bFind) && CanMove( lTo, lLast) )
 						{
-							(*pTPATHINFO) = (*itTINFO).second;
+							bestSource = source;
+							bestTarget = route.target;
+							hasPath = true;
 							fDIST = fLocal;
 
 							fLAST = fLocalLast;
@@ -250,6 +177,8 @@ BYTE CTClientPath::FindTPATH( LPTPATHINFO *pTPATHINFO,
 			}
 		}
 	}
+	if (hasPath)
+		*pTPATHINFO = GetRoute(bestSource, bestTarget);
 
 	if( (*pTPATHINFO) && !(*pTPATHINFO)->m_vTPATH.empty() )
 	{
@@ -285,19 +214,8 @@ BYTE CTClientPath::FindTPATH( LPTPATHINFO *pTPATHINFO,
 			}
 		}
 
-		itTPATH = m_mapTPATH.find(vPointID[0]);
-		if( itTPATH != m_mapTPATH.end() )
-		{
-			LPMAPTPATHINFO pTPATH = (*itTPATH).second;
-
-			if(pTPATH)
-			{
-				MAPTPATHINFO::iterator itTINFO = pTPATH->find(vPointID[1]);
-
-				if( itTINFO != pTPATH->end() )
-					(*pTPATHINFO) = (*itTINFO).second;
-			}
-		}
+		if (auto shorter = GetRoute(vPointID[0], vPointID[1]))
+			*pTPATHINFO = shorter;
 	}
 
 	return bDirect || (*pTPATHINFO) ? TRUE : FALSE;

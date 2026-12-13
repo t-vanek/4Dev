@@ -3304,7 +3304,7 @@ namespace
 			{
 				m_pFrameCSV = TFileOpen( pCSV, "wx");
 				if(m_pFrameCSV)
-					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us,poses,missing_poses,palettes,palette_matrices,rigid_actor_draws,player_draws,mounted\n", m_pFrameCSV);
+					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us,poses,missing_poses,palettes,palette_matrices,rigid_actor_draws,player_draws,mounted,map_load_us,map_wait_us,map_visible_us\n", m_pFrameCSV);
 				capture.recording = m_pFrameCSV != nullptr;
 				const char *ab = getenv("TCLIENT_WORLD_AB");
 				m_uploadCompare = capture.recording && ab && !strcmp(ab, "upload") &&
@@ -4447,7 +4447,7 @@ namespace
 					const double cpu = 1000000.0 / double(freq.QuadPart);
 					const double hp = 1000000.0 / fFreq;
 					fprintf(m_pFrameCSV, ",%d,%u,%u,%u,%u,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f"
-						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f,%u,%u,%u,%u,%u,%u,%u\n",
+						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f,%u,%u,%u,%u,%u,%u,%u,%.0f,%.0f,%.0f\n",
 						m_stallCompare, upload.bufferCopies, upload.pooledBuffers, upload.textureCreates,
 						frame.terrainBlocks, frame.game * cpu, frame.ui * cpu, frame.upload * cpu,
 						frame.terrainCheck * cpu, frame.terrainSelection * cpu, frame.terrainIndices * cpu,
@@ -4456,7 +4456,8 @@ namespace
 						upload.pipeline * hp, upload.queue * hp, upload.bufferCreates,
 						upload.maxBufferBytes, upload.bufferCreation * hp, upload.releasedResources, m_uiQuads, unsigned(m_uiPrepared), frame.panelPrepare * cpu,
 						frame.poses, frame.missingPoses, frame.palettes, frame.paletteRows,
-						frame.rigidActorDraws, frame.playerDraws, frame.mountedFrames);
+						frame.rigidActorDraws, frame.playerDraws, frame.mountedFrames,
+						frame.mapLoad * cpu, frame.mapWait * cpu, frame.mapVisible * cpu);
 				}
 
 				if(!TPerfLaps().m_bEnabled)

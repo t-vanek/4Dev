@@ -2694,7 +2694,6 @@ typedef map< DWORD, CTachyonBSPMAP *>					MAPTBSPMAP, *LPMAPTBSPMAP;
 typedef map< WORD, CTGodBall *>							MAPSIEGEGODBALL, *LPMAPSIEGEGODBALL;
 typedef map< WORD, CTGodTower *>						MAPSIEGEGODTOWER, *LPMAPSIEGEGODTOWER;
 
-typedef map< DWORD, LPVECTORDWORD>						MAPTHEIGHTINFO, *LPMAPTHEIGHTINFO;
 
 typedef map< TOBJTEXCOLORKEY, LPOBJTEX>					MAPTOBJTEXCOLORPAIR, *LPMAPTOBJTEXCOLORPAIR;
 typedef map< DWORD, CTCashShopCategory *>				MAPTCASHSHOPCATEGORY, *LPMAPTCASHSHOPCATEGORY;
@@ -2707,9 +2706,7 @@ typedef map< DWORD, CString>							TMAPPACKET, *LPTMAPPACKET;
 
 typedef map< DWORD, CTFameRank *>						TMAPFAMERANK, *LPTMAPFAMERANK;
 
-typedef map< WORD, LPTPATHINFO>							MAPTPATHINFO, *LPMAPTPATHINFO;
 typedef map< WORD, T2DPOINT>							MAPT2DPOINT, *LPMAPT2DPOINT;
-typedef map< WORD, LPMAPTPATHINFO>						MAPTPATHDATA, *LPMAPTPATHDATA;
 typedef map< DWORD, LPTEXTURESET>	                    MAPCUSTOMTEX, *LPMAPCUSTOMTEX;
 
 typedef map< BYTE, WORD>								MAPPREMIUMSKILL, *LPMAPPREMIUMSKILL;
@@ -4131,6 +4128,7 @@ struct SmoothData
 #include "TClientQuest.h"
 #include "TClientItem.h"
 #include "TClientFlag.h"
+#include "TerrainData.h"
 #include "TClientPath.h"
 #include "TClientTerm.h"
 #include "TClientBSP.h"

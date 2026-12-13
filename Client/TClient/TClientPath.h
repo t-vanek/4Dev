@@ -4,9 +4,11 @@
 class CTClientPath
 {
 public:
-	MAPTPATHDATA m_mapTPATHCASH[TPATH_CASH_COUNT];
+	VECTORWORD m_mapTPATHCASH[TPATH_CASH_COUNT];
+	terrain::Paths m_routes;
+	std::map<DWORD, TPATHINFO> m_decoded;
+	LPTPATHINFO GetRoute(WORD source, WORD target);
 
-	MAPTPATHDATA m_mapTPATH;
 	MAPT2DPOINT m_mapTPOINT;
 	VECTORDWORD m_vTBLOCK;
 
