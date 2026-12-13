@@ -16,6 +16,7 @@ public:
 	virtual ~CGDIFont();
 
 	CFont* m_pFont;
+	LOGFONT m_original = {}; // Skin font before the user's face and size overrides.
 	COLORREF m_clr;
 };
 

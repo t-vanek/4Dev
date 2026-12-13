@@ -2,6 +2,7 @@
 #include "TSystemSettingFrame.h"
 #include "TClientGame.h"
 #include "TClient.h"
+#include "TWorldEffects.h"
 
 // ===============================================================================
 CTSystemSettingFrame::CTSystemSettingFrame(TComponent *pParent, FRAMEDESC_SHAREDPTR pDesc, CD3DDevice *pDevice)
@@ -88,6 +89,7 @@ CTSystemSettingFrame::CTSystemSettingFrame(TComponent *pParent, FRAMEDESC_SHARED
 		m_pTSYSCHECKOPTION[i] = pTOPTION[i];
 	}
 
+	FindKid(ID_CTRLINST_TXT_2)->m_strText = "St\355ny (klasika)";
 	m_pTRANGESLIDE = (TScroll *) FindKid(ID_CTRLINST_OBJ_RANGE);
 	m_pTRANGESLIDE->SetScrollType(FALSE);
 
@@ -223,6 +225,14 @@ void CTSystemSettingFrame::ShowComponent( BOOL bVisible)
 			CTachyonRes::m_MEDIA.Play( MEDIA_TSOUND, m_dwOPENSND);
 		else if( !bVisible && m_dwCLOSESND )
 			CTachyonRes::m_MEDIA.Play( MEDIA_TSOUND, m_dwCLOSESND);
+
+	if(bVisible)
+	{
+		// Modern terrain suppresses baked map shadows, independently of CSM.
+		const bool classic = WorldEffects() == nullptr;
+		m_pTSYSCHECK[TSYSTEM_CHECK_MAP_SHADOW]->EnableComponent(classic);
+		FindKid(ID_CTRLINST_TXT_2)->SetTextClr(classic ? 0xFFFFEF87 : 0xFF948E84);
+	}
 
 	TCOMP_LIST::iterator it = GetFirstKidsFinder();
 	m_bVisible = bVisible;

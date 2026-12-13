@@ -131,7 +131,16 @@ public:
 	void ReleaseTRESIMG();
 
 	void SaveCustomCompPos();
-	void LoadCustomCompPos();
+	void LoadCustomCompPos(bool includeChat = true);
+	void RestorePanelPositions();
+
+private:
+	using PanelPositions = std::map<CString, int>;
+	PanelPositions m_defaultPanelPositions;
+	PanelPositions CollectPanelPositions();
+	void WritePanelPositions(const PanelPositions& positions);
+
+public:
 
 	void InitCamera();
 	void InitChart();

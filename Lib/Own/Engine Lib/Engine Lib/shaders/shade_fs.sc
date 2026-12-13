@@ -48,20 +48,25 @@ vec3 shade(vec2 uv, vec3 p, vec3 color, bool actor)
 	float dist = max(length(eye),0.01);
 	if (dot(eye,n)<0.0) n = -n;
 	float ao = 0.0;
-	float pixelRadius = clamp(0.7 * u_scene[14].w / dist, 2.0, 42.0);
-	vec2 axis = vec2(1.0,0.0);
-	for (int i=0; i<10; ++i)
+	if (u_scene[19].y > 0.0)
 	{
-		vec2 offset = axis * u_scene[12].xy * (pixelRadius * (float(i)+1.0)*0.1);
-		vec3 v = samplePoint(uv+offset)-p;
-		float r = max(length(v),0.001);
-		ao += max(dot(n,v)/r-0.09,0.0) * max(1.0-r/0.85,0.0);
-		axis = vec2(-0.737*axis.x - 0.676*axis.y,0.676*axis.x - 0.737*axis.y);
+		float pixelRadius = clamp(0.7 * u_scene[14].w / dist, 2.0, 42.0);
+		vec2 axis = vec2(1.0,0.0);
+		for (int i=0; i<10; ++i)
+		{
+			if (float(i) >= u_scene[19].y) break;
+			vec2 offset = axis * u_scene[12].xy * (pixelRadius * (float(i)+1.0)/u_scene[19].y);
+			vec3 v = samplePoint(uv+offset)-p;
+			float r = max(length(v),0.001);
+			ao += max(dot(n,v)/r-0.09,0.0) * max(1.0-r/0.85,0.0);
+			axis = vec2(-0.737*axis.x - 0.676*axis.y,0.676*axis.x - 0.737*axis.y);
+		}
 	}
+	ao *= 10.0 / max(1.0,u_scene[19].y);
 	vec3 sun = u_scene[14].xyz;
 	float diffuse = max(dot(n,sun),0.0);
 	float shadow = 1.0;
-	if (dist < 76.0 && u_scene[12].w > 0.0)
+	if (dist < u_scene[20].z && u_scene[19].x > 0.0)
 	{
 		vec4 q = vec4(p + u_scene[13].xyz,1.0);
 		vec3 closeP = vec3(dot(q,u_scene[4]),dot(q,u_scene[5]),dot(q,u_scene[6]));
@@ -69,7 +74,7 @@ vec3 shade(vec2 uv, vec3 p, vec3 color, bool actor)
 		float bias = 0.00018 + 0.00048 * (1.0-diffuse);
 		float v0 = dist < 20.0 ? visibility(closeP,bias,true) : 1.0;
 		float v1 = dist > 16.0 ? visibility(farP,bias*3.4,false) : 1.0;
-		shadow = mix(mix(v0,v1,smoothstep(16.0,20.0,dist)),1.0,smoothstep(60.0,76.0,dist));
+		shadow = mix(mix(v0,v1,smoothstep(16.0,20.0,dist)),1.0,smoothstep(u_scene[20].z-min(16.0,u_scene[20].z*0.25),u_scene[20].z,dist));
 	}
 	// The character pass already lit interpolated skin normals. A second
 	// specular term from depth normals would reveal individual triangles.

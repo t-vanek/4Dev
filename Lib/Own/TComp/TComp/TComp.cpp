@@ -92,8 +92,9 @@ void InitTachyonComponent(CTachyonRes * pImagePool,
 		lf.lfQuality = g_typeQuality;	// default value is ANTIALIASED_QUALITY.
 		lf.lfCharSet = DEFAULT_CHARSET;
 
+		const LOGFONT original = lf;
 		if( !g_strForceFont.IsEmpty() )
-			strcpy_s(lf.lfFaceName, (LPCSTR)g_strForceFont);
+			_tcsncpy_s(lf.lfFaceName, (LPCSTR)g_strForceFont, _TRUNCATE);
 
 		if( g_nFontRate != 100 )
 			lf.lfHeight = lf.lfHeight * g_nFontRate / 100;
@@ -117,6 +118,7 @@ void InitTachyonComponent(CTachyonRes * pImagePool,
 
 		if( pFont->m_pFont )
 		{
+			pFont->m_original = original;
 			pFont->m_clr = ptr->tlfColor;
 
 			GDIFONT_MAP::iterator it = g_Fonts.find(ptr->tlfId);

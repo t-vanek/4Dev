@@ -1,8 +1,37 @@
 # 4Dev | Přehled modernizace a poznámky k vydání
 
-**25. října – 13. prosince 2026 · Klient do verze GRAFIKA 4.7.6 · Server .NET**
+**25. října – 13. prosince 2026 · Klient do verze GRAFIKA 4.8.2 · Server .NET**
 
 Klient pro Windows přešel výhradně na **64 bitů**. Volitelný grafický režim přináší dynamické stíny, odrazy na vodě a pohyb vegetace. Běžné teleporty už neopakují úvodní scénu. Na dvou testovaných trasách se samotné načtení cílové mapy zkrátilo z 625–1 125 ms na 93–110 ms.
+
+## GRAFIKA 4.8.2 · Nastavení grafiky a rozhraní
+
+Od verze 4.8 najdeš vedle záložek **Hra** a **Systém** také **Grafiku**. Verze 4.8.2 přidává **Rozhraní**. Kvůli běžným změnám už nemusíš ručně upravovat `config.ini`.
+
+### Grafika
+
+- **Zařízení a DirectX.** Vyber GPU nebo softwarové vykreslování na procesoru přes Microsoft WARP a DirectX 11 nebo 12. WARP je pomalejší a hodí se hlavně k diagnostice. Aktivní zařízení vidíš dole v okně.
+- **Režim a kvalita.** Na DirectX 12 můžeš za běhu přepínat klasickou a moderní grafiku. DirectX 11 používá klasický režim. K dispozici jsou profily Nízký, Střední, Vysoký, Ultra a Vlastní. Přepnutí předvolby zachová vlastní hodnoty, expozici i limit FPS.
+- **Efekty.** Samostatně nastavíš kvalitu a dosah dynamických stínů CSM, stínování SSAO, vodu, vítr v listí, FXAA, záři a expozici. Jednoduchý stín pod postavami má vlastní přepínač vedle FXAA.
+- **Plynulost.** Vedle limitu FPS je nově VSync. Limit platí i v nabídkách. Vybrat můžeš některou z hodnot od 30 do 360 FPS nebo hraní bez limitu.
+
+### Rozhraní
+
+- **Jména příšer.** Seskupování stejných jmen můžeš vypnout nebo upravit jeho sílu a vzdálenost, od které se popisky slučují. Změny se projeví hned.
+- **Písmo.** Náhled s českými znaky ukáže vybraný typ, velikost od 90 do 120 % a vyhlazování. Tlačítko **Výchozí písmo** vrátí do náhledu původní hodnoty. Volbu potvrď přes **Uložit písmo**.
+- **Obnova rozložení.** **Obnovit chat** vrátí výchozí okna, karty a filtry chatu. **Obnovit panely** vrátí na původní místa lišty, ukazatele, minimapu, úkoly a inventáře. Každá akce má vlastní potvrzení a druhé rozložení zachová.
+
+**Po restartu klienta** se projeví změny zařízení, verze DirectX, VSync a uloženého písma.
+
+### Opravy a ověření
+
+- Při změně profilu nebo režimu klient znovu využije vytvořené mapy stínů a textury odrazů. V testu se po této úpravě podařilo dvakrát zopakovat přechod z Vlastního na Nízký profil bez dřívější chyby DirectX 12.
+- Opraveno ukončení klienta během načítání, vyhlazování textu a zalamování tlačítka pro přihlášení při větším písmu. Opakované načtení rozložení už nevytváří další kopie odpojených oken chatu.
+- Na kopii konfigurace jsme ověřili uložení a načtení voleb po restartu, zrušení i potvrzení obou resetů a obnovu výchozího chatu ze tří samostatných oken.
+
+### Měření ve hře
+
+Na GPU s DirectX 12 při rozlišení 3 440 × 1 440 a limitu 144 FPS dosáhl klient v prvním souvislém úseku v popředí po vstupu do světa průměru **142,9 FPS**. Za 56,25 s vykreslil 8 036 snímků. U 99 % snímků nepřesáhl čas 8,09 ms. Dva snímky trvaly déle než 100 ms (114,4 a 129,1 ms). První snímek při vstupu trval 525,9 ms a do průměru se nezapočítal.
 
 ## GRAFIKA 4.7.6 · Plynulejší vykreslování
 
@@ -162,6 +191,7 @@ Na třetí trase trvalo načtení mapy **78 ms**. Celý první interval po telep
 | 2.–3. 11. | Ukládání, pošta, Gor, klientská data a obnova serveru | `9f57407` `f469317` `2f4783c` `fa7ef82` `5bac62a` |
 | 13. 12. | SDL3 a bgfx, grafika 4.6 až 4.7.2, přechod na x64 a teleporty | `80e32ed` `4139660` |
 | 13. 12. | GRAFIKA 4.7.3, načítání mapy a navigace | `00a7c92` |
-| 13. 12. | GRAFIKA 4.7.4 až 4.7.6, synchronizace GPU a měření tempa snímků | Součást tohoto vydání |
+| 13. 12. | GRAFIKA 4.7.4 až 4.7.6, synchronizace GPU a měření tempa snímků | `e60d7de` |
+| 13. 12. | GRAFIKA 4.8 až 4.8.2, grafické profily a nastavení rozhraní | Součást tohoto vydání |
 
 Podklady k ověření zahrnují [audit klienta x64](Client/X64-AUDIT.md), [postup měření grafiky](Client/BUILD-CMAKE.md), [audit úkolů Goru](Gameforge/gor-full-audit.json), [stav obnovy herního obsahu](Gameforge/baseline-readiness.json) a [návod k nasazení](INSTALLATION.md).

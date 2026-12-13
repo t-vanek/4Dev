@@ -80,6 +80,7 @@
 #include "TFameListDlg.h"
 #include "TChatCommander.h"
 #include "TSettingFrame.h"
+#include "TWorldEffects.h"
 #include "TWebCashShopDlg.h"
 #include "TTournamentEvent.h"
 #include "TTournamentSelectWinner.h"
@@ -432,6 +433,8 @@ void CTClientWnd::OnClose( CTachyonSession *pSession, int nErrorCode)
 		m_MainGame.m_pRelay = NULL;
 
 		m_MainGame.ReleaseGame();
+		if(auto* fx = WorldEffectsBackend())
+			fx->ReleaseTargets();
 		SetMainFrame(&m_TNet);
 		CloseMessageBox(TRUE);
 		InitUI();
@@ -2158,6 +2161,7 @@ void CTClientWnd::InitResource( CString strGroupID,
 		pDESC = m_pTParser->FindFrameTemplate(ID_FRAME_SYSTEM_SETTING);
 		m_MainGame.m_pSystemSetting = new CTSystemSettingFrame(pFrmGrpBase, pDESC, &m_Device);
 		pFrmGrpBase->AddFrame( m_MainGame.m_pSystemSetting, ID_CTRLINST_TAB_SYSTEM );
+		static_cast<CTSettingFrame*>(pFrmGrpBase)->AddGraphicsTab(pDESC);
 		m_MainGame.m_pResolutionBtn = m_MainGame.m_pSystemSetting->FindKid( ID_CTRLINST_BTN_RESOLUTION);
 
 
@@ -2333,6 +2337,8 @@ void CTClientWnd::InitResource( CString strGroupID,
 
 	m_bRelogin = FALSE;
 
+	// Capture the skin's anchors before applying any saved layout.
+	m_defaultPanelPositions = CollectPanelPositions();
 	LoadCustomCompPos();
 	CollectResolution(); // 해상도 수집
 
@@ -3131,235 +3137,70 @@ void CTClientWnd::InitUI( BOOL bResetOnlyPosition)
 	bOnce = FALSE;
 }
 
+CTClientWnd::PanelPositions CTClientWnd::CollectPanelPositions()
+{
+	PanelPositions positions;
+	auto remember = [&](const CString& name, CPoint offset, BYTE basis) {
+		positions[name + TREG_CUSTOMUI_POS_X] = offset.x;
+		positions[name + TREG_CUSTOMUI_POS_Y] = offset.y;
+		positions[name + TREG_CUSTOMUI_BASIS] = basis;
+	};
+	auto panel = [&](const char* name, CTClientUIBase* frame) {
+		if(frame) remember(name, frame->m_vCompOffset, frame->m_bBasisPoint);
+	};
+	auto* gauge = static_cast<CTGaugePannel*>(m_MainGame.m_vTFRAME[TFRAME_GAUGE]);
+	panel(TREG_CUSTOMUI_MY_GAUGE, m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_PLAYER]);
+	panel(TREG_CUSTOMUI_TARGET_GAUGE, m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_TARGET]);
+	panel(TREG_CUSTOMUI_RECALL_GAUGE, m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_SUMMON]);
+	panel(TREG_CUSTOMUI_PARTY_GAUGE, m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_PARTY]);
+	panel(TREG_CUSTOMUI_HOTKEY, gauge->m_pTHOTKEYFRM[THOTKEYBASE_DEF]);
+	panel(TREG_CUSTOMUI_HOTKEY_SUB1, gauge->m_pTHOTKEYFRM[THOTKEYBASE_SUB1]);
+	panel(TREG_CUSTOMUI_RECALLAI, gauge->m_pTRECALLFRM);
+#ifdef NEW_IF
+	panel("Minimap", static_cast<CTClientUIBase*>(gauge->FindKid(ID_FRAME_MINIMAP_NEW)));
+#else
+	panel("Minimap", static_cast<CTClientUIBase*>(gauge->FindKid(ID_FRAME_MINIMAP)));
+	panel(TREG_CUSTOMUI_NOTIFY, m_MainGame.m_pNotifyFrame);
+#endif
+	panel(TREG_CUSTOMUI_QUEST, m_MainGame.m_vTFRAME[TFRAME_QUEST]);
+	panel(TREG_CUSTOMUI_DEFINVEN, m_MainGame.m_vTFRAME[TFRAME_DEFINVEN]);
+	for(int i=0; i<MAX_SUBINVEN; ++i)
+	{
+		CString name;
+		name.Format(TREG_CUSTOMUI_SUBINVEN, i);
+		const auto& pos = CTInvenDlg::m_vSubInvenPos[i];
+		remember(name, pos.m_vOffset, pos.m_bBasisPoint);
+	}
+	if(gauge->m_pUtility)
+	{
+		CPoint pos;
+		gauge->m_pUtility->GetComponentPos(&pos);
+		positions[CString("UtilityBar") + TREG_CUSTOMUI_POS_X] = pos.x;
+		positions[CString("UtilityBar") + TREG_CUSTOMUI_POS_Y] = pos.y;
+	}
+	return positions;
+}
+
+void CTClientWnd::WritePanelPositions(const PanelPositions& positions)
+{
+	for(const auto& item : positions)
+		theApp.WriteProfileInt(TREG_CUSTOMUI, item.first, item.second);
+}
+
 void CTClientWnd::SaveCustomCompPos()
 {
-	CString strKEY;
-	BYTE basispoint;
-	CPoint offset;
-/*
-#ifdef NEW_IF
-	CTGaugePannel* pTGaugePannel = static_cast<CTGaugePannel*>(m_MainGame.m_vTFRAME[TFRAME_GAUGE]);
-
-	if(m_MainGame.m_vTOPTION.m_bAutoHelp)
-		pTGaugePannel->NotifyFrameStaticMove(FALSE);
-	
-#endif
-*/
-	{
-		basispoint = m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_PLAYER]->m_bBasisPoint;
-		offset = m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_PLAYER]->m_vCompOffset;
-        
-		strKEY = CString(TREG_CUSTOMUI_MY_GAUGE) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_MY_GAUGE) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString(TREG_CUSTOMUI_MY_GAUGE) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	{
-		basispoint = m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_TARGET]->m_bBasisPoint;
-		offset = m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_TARGET]->m_vCompOffset;
-
-		strKEY = CString(TREG_CUSTOMUI_TARGET_GAUGE) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_TARGET_GAUGE) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString(TREG_CUSTOMUI_TARGET_GAUGE) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	{
-		basispoint = m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_SUMMON]->m_bBasisPoint;
-		offset = m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_SUMMON]->m_vCompOffset;
-
-		strKEY = CString(TREG_CUSTOMUI_RECALL_GAUGE) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_RECALL_GAUGE) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString(TREG_CUSTOMUI_RECALL_GAUGE) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	{
-		basispoint = m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_PARTY]->m_bBasisPoint;
-		offset = m_MainGame.m_vTGAUGEFRAME[TGAUGE_FRAME_PARTY]->m_vCompOffset;
-
-		strKEY = CString(TREG_CUSTOMUI_PARTY_GAUGE) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_PARTY_GAUGE) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString(TREG_CUSTOMUI_PARTY_GAUGE) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	{
-		CTGaugePannel* pTGaugePannel = static_cast<CTGaugePannel*>(m_MainGame.m_vTFRAME[TFRAME_GAUGE]);
-
-		basispoint = pTGaugePannel->m_pTHOTKEYFRM[THOTKEYBASE_DEF]->m_bBasisPoint;
-		offset = pTGaugePannel->m_pTHOTKEYFRM[THOTKEYBASE_DEF]->m_vCompOffset;
-
-		strKEY = CString(TREG_CUSTOMUI_HOTKEY) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_HOTKEY) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString(TREG_CUSTOMUI_HOTKEY) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	{
-		CTGaugePannel* pTGaugePannel = static_cast<CTGaugePannel*>(m_MainGame.m_vTFRAME[TFRAME_GAUGE]);
-
-		basispoint = pTGaugePannel->m_pTHOTKEYFRM[THOTKEYBASE_SUB1]->m_bBasisPoint;
-		offset = pTGaugePannel->m_pTHOTKEYFRM[THOTKEYBASE_SUB1]->m_vCompOffset;
-
-		strKEY = CString(TREG_CUSTOMUI_HOTKEY_SUB1) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_HOTKEY_SUB1) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-	
-		strKEY = CString(TREG_CUSTOMUI_HOTKEY_SUB1) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	{
-		CTGaugePannel* pTGaugePannel = static_cast<CTGaugePannel*>(m_MainGame.m_vTFRAME[TFRAME_GAUGE]);
-
-		basispoint = pTGaugePannel->m_pTRECALLFRM->m_bBasisPoint;
-		offset = pTGaugePannel->m_pTRECALLFRM->m_vCompOffset;
-	
-		strKEY = CString(TREG_CUSTOMUI_RECALLAI) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_RECALLAI) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString(TREG_CUSTOMUI_RECALLAI) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	{
-#ifdef NEW_IF
-		CTClientUIBase* pFRAME = (CTClientUIBase*) m_MainGame.m_vTFRAME[TFRAME_GAUGE]->FindKid(ID_FRAME_MINIMAP_NEW);
-#else
-		CTClientUIBase* pFRAME = (CTClientUIBase*) m_MainGame.m_vTFRAME[TFRAME_GAUGE]->FindKid(ID_FRAME_MINIMAP);
-#endif
-		basispoint = pFRAME->m_bBasisPoint;
-		offset = pFRAME->m_vCompOffset;
-	
-		strKEY = CString("Minimap") + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString("Minimap") + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString("Minimap") + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-#ifdef NEW_IF
-#else
-	{
-		basispoint = m_MainGame.m_pNotifyFrame->m_bBasisPoint;
-		offset = m_MainGame.m_pNotifyFrame->m_vCompOffset;
-	
-		strKEY = CString(TREG_CUSTOMUI_NOTIFY) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_NOTIFY) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString(TREG_CUSTOMUI_NOTIFY) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-#endif
-
-
-	{
-		basispoint = m_MainGame.m_vTFRAME[TFRAME_QUEST]->m_bBasisPoint;
-		offset = m_MainGame.m_vTFRAME[TFRAME_QUEST]->m_vCompOffset;
-	
-		strKEY = CString(TREG_CUSTOMUI_QUEST) + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = CString(TREG_CUSTOMUI_QUEST) + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = CString(TREG_CUSTOMUI_QUEST) + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	{
-		if(m_MainGame.m_vTFRAME[TFRAME_DEFINVEN])
-		{
-			basispoint = m_MainGame.m_vTFRAME[ TFRAME_DEFINVEN ]->m_bBasisPoint;
-			offset = m_MainGame.m_vTFRAME[ TFRAME_DEFINVEN ]->m_vCompOffset;
-
-
-
-
-			strKEY = CString(TREG_CUSTOMUI_DEFINVEN) + CString(TREG_CUSTOMUI_POS_X);
-			theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-			strKEY = CString(TREG_CUSTOMUI_DEFINVEN) + CString(TREG_CUSTOMUI_POS_Y);
-			theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-			strKEY = CString(TREG_CUSTOMUI_DEFINVEN) + CString(TREG_CUSTOMUI_BASIS);
-			theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-		}
-	}
-
-	for( INT i=0 ; i < MAX_SUBINVEN ; ++i )
-	{
-		basispoint = CTInvenDlg::m_vSubInvenPos[ i ].m_bBasisPoint;
-		offset = CTInvenDlg::m_vSubInvenPos[ i ].m_vOffset;
-
-		CString strFMT;
-		strFMT.Format( TREG_CUSTOMUI_SUBINVEN, i );
-	
-		strKEY = strFMT + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = strFMT + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-
-		strKEY = strFMT + CString(TREG_CUSTOMUI_BASIS);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, basispoint );
-	}
-
-	CTGaugePannel* pTGaugePannel = static_cast<CTGaugePannel*>(m_MainGame.m_vTFRAME[TFRAME_GAUGE]);
-	CTUtilityBarDlg* pUB = pTGaugePannel->m_pUtility; //there is actually like 1000 at least probably more
-	if (pUB)
-	{
-		pUB->GetComponentPos(&offset);
-
-		CString strFMT;
-		strFMT = "UtilityBar";
-	
-		strKEY = strFMT + CString(TREG_CUSTOMUI_POS_X);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.x);
-
-		strKEY = strFMT + CString(TREG_CUSTOMUI_POS_Y);
-		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), strKEY, offset.y);
-	}
-
-
-
+	WritePanelPositions(CollectPanelPositions());
 	m_MainGame.m_pChatFrame->SaveSetting();
 }
 
-void CTClientWnd::LoadCustomCompPos()
+void CTClientWnd::RestorePanelPositions()
+{
+	if(m_defaultPanelPositions.empty()) return;
+	WritePanelPositions(m_defaultPanelPositions);
+	LoadCustomCompPos(false);
+}
+
+void CTClientWnd::LoadCustomCompPos(bool includeChat)
 {
 	DWORD dwResetIdentity = theApp.GetProfileInt( _T(TREG_CUSTOMUI), _T(TREG_CUSTOMUI_RESET), 0);
 	BOOL bReset = dwResetIdentity == TREG_CUSTOM_UI_RESET_IDENTITY ? FALSE : TRUE;
@@ -3370,7 +3211,7 @@ void CTClientWnd::LoadCustomCompPos()
 	CPoint offset;
 	BYTE basispoint;
 
-	m_MainGame.m_pChatFrame->LoadSetting(bReset);
+	if(includeChat) m_MainGame.m_pChatFrame->LoadSetting(bReset);
 	if(bReset)
 	{
 		theApp.WriteProfileInt( _T(TREG_CUSTOMUI), _T(TREG_CUSTOMUI_RESET), TREG_CUSTOM_UI_RESET_IDENTITY);
@@ -3591,7 +3432,16 @@ void CTClientWnd::LoadCustomCompPos()
 		if( offset.x != T_INVALID &&
 			offset.y != T_INVALID &&
 			basispoint != 0xFF )
+		{
 			CTNewQuestDlg::m_ptPOS = CTClientUIBase::m_vBasis[ basispoint ] + offset;
+			if(!includeChat)
+			{
+				auto* quest = m_MainGame.m_vTFRAME[TFRAME_QUEST];
+				quest->m_bBasisPoint = basispoint;
+				quest->m_vCompOffset = offset;
+				quest->ResetPosition();
+			}
+		}
 	}
 
 	{
@@ -4577,9 +4427,14 @@ void CTClientWnd::ReleaseChart()
 
 void CTClientWnd::OnDestroy()
 {
+	// InitResource can install &m_TNet and finish while ExitLoadThread
+	// joins. Decide which cleanup path owns the resources AFTER that join.
+	if(!theApp.m_bLoaded)
+		theApp.ExitLoadThread(TRUE);
 	if(!theApp.m_bLoaded)
 	{
-		theApp.ExitLoadThread(TRUE);
+		// The base window deletes its frame. Our login frame is a member.
+		m_pMainFrame = nullptr;
 		CTachyonWnd::OnDestroy();
 
 		return;

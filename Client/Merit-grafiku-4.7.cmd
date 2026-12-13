@@ -3,8 +3,8 @@ setlocal
 set "OUT=%~dp0..\.runtime\graphics"
 if not exist "%OUT%\" mkdir "%OUT%"
 if not exist "%OUT%\" exit /b 1
-set "TCLIENT_RENDERER=D3D12"
-set "TCLIENT_GRAPHICS=modern"
+set "TCLIENT_GRAPHICS=preferred"
+if /i "%~1"=="modern" set "TCLIENT_GRAPHICS=modern"
 set "TCLIENT_WORLD_AB=0"
 set "TCLIENT_BGFX_PROFILE=0"
 set "RUN=%OUT%\grafika47-%RANDOM%-%RANDOM%"
@@ -12,9 +12,11 @@ if /i "%~1"=="classic" (
   set "TCLIENT_GRAPHICS=classic"
   set "RUN=%OUT%\klasika-%RANDOM%-%RANDOM%"
 )
+set "TCLIENT_DEVICE_LOG=%RUN%-device.txt"
 set "TCLIENT_FRAME_CSV=%RUN%-frames.csv"
 set "TCLIENT_FX_LOG=%RUN%-passes.csv"
 set "TCLIENT_CRT_TRACE=%RUN%-invalid.bin"
+set "TCLIENT_BGFX_LOG=%RUN%-bgfx.txt"
 if exist "%TCLIENT_FRAME_CSV%" exit /b 1
 if exist "%TCLIENT_FX_LOG%" exit /b 1
 if exist "%TCLIENT_CRT_TRACE%" exit /b 1

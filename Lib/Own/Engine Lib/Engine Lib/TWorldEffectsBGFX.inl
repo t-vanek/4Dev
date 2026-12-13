@@ -1,19 +1,24 @@
 // Part of CTRenderDeviceBGFX. Views are allocated in execution order:
 // light depth x2, scene, optional water snapshot, lighting, bloom, resolve, UI.
 		static constexpr DWORD PROGRAM_SHADOW = 0x200, PROGRAM_WATER = 0x400, PROGRAM_LANDSCAPE = 0x800;
-		static constexpr uint16_t SHADOW_SIZE = 1536;
+		static constexpr uint16_t SHADOW_SIZE[] = {0, 768, 1024, 1536};
 		static constexpr uint32_t FX_LINEAR = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 		static constexpr uint32_t FX_POINT = FX_LINEAR | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT;
 		struct Effects
 		{
 			bool active = false, prelit = false;
-			uint16_t w = 0, h = 0;
+			uint16_t w = 0, h = 0, shadowSize = 0;
 			bgfx::ViewId shadowView[2] = {};
 			bgfx::FrameBufferHandle scene = BGFX_INVALID_HANDLE;
 			bgfx::FrameBufferHandle snapshot = BGFX_INVALID_HANDLE;
 			bgfx::FrameBufferHandle lit = BGFX_INVALID_HANDLE;
 			bgfx::FrameBufferHandle bloom = BGFX_INVALID_HANDLE;
-			bgfx::FrameBufferHandle depth[2] = { BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE };
+			struct ShadowPair
+			{
+				bgfx::FrameBufferHandle maps[2] = { BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE };
+			};
+			ShadowPair shadows[sizeof(SHADOW_SIZE)/sizeof(*SHADOW_SIZE)];
+			unsigned shadowLevel = 0;
 			bgfx::ShaderHandle shadowShader = BGFX_INVALID_HANDLE;
 			bgfx::ShaderHandle waterShader = BGFX_INVALID_HANDLE;
 			bgfx::ProgramHandle shade = BGFX_INVALID_HANDLE;
@@ -26,7 +31,9 @@
 			bgfx::ShaderHandle nature = BGFX_INVALID_HANDLE;
 			bgfx::ShaderHandle natureFast = BGFX_INVALID_HANDLE;
 			unsigned ridgeDraws = 0, outdoorFogDraws = 0, actorCasters = 0, foliageCasters = 0;
-			float data[19*4] = {};
+			static constexpr uint16_t SceneVectors = 21;
+			float data[SceneVectors*4] = {};
+			float windStrength = 0;
 			unsigned shadowDraws = 0, waterDraws = 0, windDraws = 0, frames = 0;
 			FILE* stats = nullptr;
 		} m_fx;
@@ -35,21 +42,21 @@
 		{
 			auto& fx = m_fx;
 			fx.wind.m_hUniform = CreateUniform("u_wind",1);
-			const char* profile = getenv("TCLIENT_GRAPHICS");
-			if(!profile || strcmp(profile,"modern") || m_nRenderer != bgfx::RendererType::Direct3D12)
+			// Programs are available for live switching. Targets remain lazy.
+			if(m_nRenderer != bgfx::RendererType::Direct3D12)
 				return;
 			const char* path = getenv("TCLIENT_FX_LOG");
 			if(path && *path)
 				fx.stats = TFileOpen(path,"wx");
 			if(fx.stats) fprintf(fx.stats,"frame,width,height,shadow_draws,water_draws,wind_draws,views,ridge_draws,exterior,outdoor_fog_draws,actor_casters,wind_casters\n");
 			const auto* caps = bgfx::getCaps();
-			if(caps->limits.maxTextureSize < SHADOW_SIZE || caps->limits.maxTextureSamplers < 5 ||
+			if(caps->limits.maxTextureSize < SHADOW_SIZE[3] || caps->limits.maxTextureSamplers < 5 ||
 				!bgfx::isTextureValid(0,false,1,bgfx::TextureFormat::RGBA16F,BGFX_TEXTURE_RT) ||
 				!bgfx::isTextureValid(0,false,1,bgfx::TextureFormat::D32F,BGFX_TEXTURE_RT))
 				return;
 			fx.waterSampler = bgfx::createUniform("s_waterScene",bgfx::UniformType::Sampler);
 			m_vUNIFORM.push_back(fx.waterSampler);
-			fx.sceneData = CreateUniform("u_scene",19);
+			fx.sceneData = CreateUniform("u_scene",Effects::SceneVectors);
 			fx.cutout = CreateUniform("u_cutout",1);
 			fx.landscape.m_hUniform = CreateUniform("u_landscape",3);
 			fx.nature = CreateShader(g_nature_fs);
@@ -68,24 +75,31 @@
 			if(bgfx::isValid(fx.shade) && bgfx::isValid(fx.extract) && bgfx::isValid(fx.finish) &&
 				bgfx::isValid(fx.copy) && bgfx::isValid(fx.triangle) && bgfx::isValid(fx.waterShader) &&
 				bgfx::isValid(fx.shadowShader) && bgfx::isValid(fx.nature) && bgfx::isValid(fx.natureFast))
-				WorldEffects() = this;
+				WorldEffectsBackend() = this;
 		}
 
-		void ReleaseTargets()
+		void ReleaseTargets() override
 		{
 			auto& fx = m_fx;
 			fx.active = casters = water = false;
-			for(auto* h : {&fx.scene, &fx.snapshot, &fx.lit, &fx.bloom, &fx.depth[0], &fx.depth[1]})
-			{
-				if(bgfx::isValid(*h)) bgfx::destroy(*h);
-				*h = BGFX_INVALID_HANDLE;
-			}
-			fx.w = fx.h = 0;
+			auto release = [](bgfx::FrameBufferHandle& h) {
+				if(bgfx::isValid(h)) bgfx::destroy(h);
+				h = BGFX_INVALID_HANDLE;
+			};
+			release(fx.scene);
+			release(fx.snapshot);
+			release(fx.lit);
+			release(fx.bloom);
+			for(auto& pair : fx.shadows)
+				for(auto& map : pair.maps)
+					release(map);
+			fx.shadowLevel = 0;
+			fx.w = fx.h = fx.shadowSize = 0;
 		}
 
 		void ShutdownEffects()
 		{
-			if(WorldEffects() == this) WorldEffects() = nullptr;
+			if(WorldEffectsBackend() == this) WorldEffectsBackend() = nullptr;
 			ReleaseTargets();
 			auto& fx = m_fx;
 			if(fx.stats) fclose(fx.stats);
@@ -112,22 +126,33 @@
 			const UINT w = m_vPRESENT.BackBufferWidth, h = m_vPRESENT.BackBufferHeight;
 			const auto limit = bgfx::getCaps()->limits.maxTextureSize;
 			if(w<4 || h<4 || w>limit || h>limit) return false;
-			if(fx.w == w && fx.h == h) return true;
-			ReleaseTargets();
-			fx.w = uint16_t(w);
-			fx.h = uint16_t(h);
-			fx.scene = SceneTarget(fx.w,fx.h);
-			fx.lit = bgfx::createFrameBuffer(fx.w,fx.h,bgfx::TextureFormat::RGBA16F,BGFX_TEXTURE_RT | FX_LINEAR);
-			fx.bloom = bgfx::createFrameBuffer(fx.w/4,fx.h/4,bgfx::TextureFormat::RGBA16F,BGFX_TEXTURE_RT | FX_LINEAR);
-			for(auto& target : fx.depth)
-				target = bgfx::createFrameBuffer(SHADOW_SIZE,SHADOW_SIZE,bgfx::TextureFormat::D32F,BGFX_TEXTURE_RT | FX_POINT);
-			for(auto hnd : {fx.scene,fx.lit,fx.bloom,fx.depth[0],fx.depth[1]})
-				if(!bgfx::isValid(hnd))
-				{
-					ReleaseTargets();
-					WorldEffects() = nullptr;
-					return false;
-				}
+			if(fx.w != w || fx.h != h)
+			{
+				ReleaseTargets();
+				fx.w = uint16_t(w);
+				fx.h = uint16_t(h);
+				fx.scene = SceneTarget(fx.w,fx.h);
+				fx.lit = bgfx::createFrameBuffer(fx.w,fx.h,bgfx::TextureFormat::RGBA16F,BGFX_TEXTURE_RT | FX_LINEAR);
+				fx.bloom = bgfx::createFrameBuffer(fx.w/4,fx.h/4,bgfx::TextureFormat::RGBA16F,BGFX_TEXTURE_RT | FX_LINEAR);
+			}
+			const auto& quality = GraphicsOptions().Quality();
+			const uint16_t size = SHADOW_SIZE[quality.shadows];
+			// Presets can change between consecutive frames. Keep one lazy pair per
+			// resolution and reuse the water target when reflections come back.
+			fx.shadowLevel = quality.shadows;
+			fx.shadowSize = size;
+			auto& depth = fx.shadows[fx.shadowLevel].maps;
+			if(size)
+				for(auto& target : depth)
+					if(!bgfx::isValid(target))
+						target = bgfx::createFrameBuffer(size,size,bgfx::TextureFormat::D32F,BGFX_TEXTURE_RT | FX_POINT);
+			if(!bgfx::isValid(fx.scene) || !bgfx::isValid(fx.lit) || !bgfx::isValid(fx.bloom) ||
+				(size && (!bgfx::isValid(depth[0]) || !bgfx::isValid(depth[1]))))
+			{
+				ReleaseTargets();
+				WorldEffectsBackend() = nullptr;
+				return false;
+			}
 			return true;
 		}
 
@@ -158,18 +183,28 @@
 			D3DXVECTOR3 sun = light;
 			if(sun.y < 0.05f) sun = D3DXVECTOR3(-0.45f,0.82f,0.33f);
 			D3DXVec3Normalize(&sun,&sun);
-			SetVec4(fx.data+48,1.0f/fx.w,1.0f/fx.h,1.0f/SHADOW_SIZE,1.0f);
+			SetVec4(fx.data+48,1.0f/fx.w,1.0f/fx.h,fx.shadowSize ? 1.0f/fx.shadowSize : 0.0f,1.0f);
 			SetVec4(fx.data+52,eye.x,eye.y,eye.z,(GetTickCount()%628319u)*0.001f);
 			SetVec4(fx.data+56,sun.x,sun.y,sun.z,projection._22*fx.h*0.5f);
+
+			const auto& options = GraphicsOptions();
+			const auto& quality = options.Quality();
+			static constexpr float aoSamples[] = {0, 4, 7, 10};
+			static constexpr float reflectionSteps[] = {0, 8, 16};
+			static constexpr float wind[] = {0, 0.55f, 1.0f, 1.5f};
+			SetVec4(fx.data+76, quality.shadows ? 1.0f : 0.0f, aoSamples[quality.occlusion],
+				quality.bloom * 0.01f, float(quality.fxaa));
+			SetVec4(fx.data+80, reflectionSteps[quality.water], options.exposure * 0.01f, float(quality.distance), 0);
+			fx.windStrength = wind[quality.wind];
 
 			// Two concentric camera splits. Snap the light-space center to the
 			// shadow texel grid so small camera translations do not crawl.
 			const D3DXVECTOR3 up = sun.y > 0.98f ? D3DXVECTOR3(0,0,1) : D3DXVECTOR3(0,1,0);
 			const D3DXVECTOR3 origin(0,0,0), forward = -sun;
-			for(int i=0; i<2; ++i)
+			for(int i=0; fx.data[76] > 0 && i<2; ++i)
 			{
-				const float width = i ? 160.0f : 44.0f;
-				const float step = width/SHADOW_SIZE;
+				const float width = i ? 2.0f * quality.distance + 8.0f : 44.0f;
+				const float step = width/fx.shadowSize;
 				D3DXMATRIX view, proj;
 				D3DXVECTOR3 center;
 				D3DXMatrixLookAtLH(&view,&origin,&forward,&up);
@@ -179,8 +214,8 @@
 				view._43 = 140.0f-center.z;
 				D3DXMatrixOrthoLH(&proj,width,width,0.0f,280.0f);
 				MatrixRows(view*proj,fx.data+16+i*16,4);
-				const D3DVIEWPORT9 rect = {0,0,SHADOW_SIZE,SHADOW_SIZE,0,1};
-				fx.shadowView[i] = OpenView(rect,TRUE,fx.depth[i]);
+				const D3DVIEWPORT9 rect = {0,0,fx.shadowSize,fx.shadowSize,0,1};
+				fx.shadowView[i] = OpenView(rect,TRUE,fx.shadows[fx.shadowLevel].maps[i]);
 				bgfx::setViewClear(fx.shadowView[i],BGFX_CLEAR_DEPTH,0,1.0f);
 				bgfx::touch(fx.shadowView[i]);
 			}
@@ -240,7 +275,7 @@
 			const D3DVIEWPORT9 rect = {0,0,w,h,0,1};
 			const auto id = OpenView(rect,FALSE,target);
 			bgfx::setVertexBuffer(0,m_fx.triangle);
-			bgfx::setUniform(m_fx.sceneData,m_fx.data,19);
+			bgfx::setUniform(m_fx.sceneData,m_fx.data,Effects::SceneVectors);
 			bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
 			bgfx::submit(id,program);
 			m_bViewDirty = TRUE;
@@ -281,13 +316,15 @@
 			SetLandscape(0.0f);
 			BindScene();
 			for(int i=0; i<2; ++i)
-				bgfx::setTexture(uint8_t(i+2),m_hSAMPLER[i+2],bgfx::getTexture(fx.depth[i]),FX_POINT);
+				bgfx::setTexture(uint8_t(i+2),m_hSAMPLER[i+2],fx.shadowSize ?
+					bgfx::getTexture(fx.shadows[fx.shadowLevel].maps[i]) : bgfx::getTexture(fx.scene,1),FX_POINT);
 			ScreenPass(target,fx.shade,fx.w,fx.h);
 		}
 
 		void SnapshotWater() override
 		{
 			auto& fx = m_fx;
+			if(fx.data[80] <= 0) return;
 			if(!bgfx::isValid(fx.snapshot))
 				fx.snapshot = bgfx::createFrameBuffer(fx.w,fx.h,bgfx::TextureFormat::RGBA16F,BGFX_TEXTURE_RT | FX_LINEAR);
 			if(!bgfx::isValid(fx.snapshot)) return;
@@ -311,8 +348,11 @@
 			}
 			else
 				LightWorld(fx.lit,false);
-			bgfx::setTexture(0,m_hSAMPLER[0],bgfx::getTexture(fx.lit),FX_LINEAR);
-			ScreenPass(fx.bloom,fx.extract,fx.w/4,fx.h/4);
+			if(fx.data[78] > 0)
+			{
+				bgfx::setTexture(0,m_hSAMPLER[0],bgfx::getTexture(fx.lit),FX_LINEAR);
+				ScreenPass(fx.bloom,fx.extract,fx.w/4,fx.h/4);
+			}
 			bgfx::setTexture(0,m_hSAMPLER[0],bgfx::getTexture(fx.lit),FX_LINEAR);
 			bgfx::setTexture(1,m_hSAMPLER[1],bgfx::getTexture(fx.bloom),FX_LINEAR);
 			ScreenPass(BGFX_INVALID_HANDLE,fx.finish,fx.w,fx.h);

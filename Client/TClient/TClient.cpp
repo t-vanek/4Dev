@@ -10,6 +10,8 @@ static_assert(sizeof(void*) == 8, "TClient requires 64-bit pointers.");
 #include "TClient.h"
 #include "GameConfig.h"
 #include "TClientWnd.h"
+#include "TSettingFrame.h"
+#include <signal.h>
 #include "TMiniDump.h"
 #include "Curse.h"
 
@@ -183,8 +185,7 @@ namespace
 	wchar_t invalidTracePath[MAX_PATH] = {};
 	_invalid_parameter_handler previousInvalid = nullptr;
 
-	void __cdecl TraceInvalidParameter(const wchar_t* expression, const wchar_t* function,
-		const wchar_t* file, unsigned line, uintptr_t reserved)
+	void TraceFailure()
 	{
 		void* frames[48];
 		USHORT count = CaptureStackBackTrace(0, 48, frames, nullptr);
@@ -206,6 +207,12 @@ namespace
 			}
 			CloseHandle(output);
 		}
+	}
+
+	void __cdecl TraceInvalidParameter(const wchar_t* expression, const wchar_t* function,
+		const wchar_t* file, unsigned line, uintptr_t reserved)
+	{
+		TraceFailure();
 		if(previousInvalid)
 			previousInvalid(expression, function, file, line, reserved);
 		else
@@ -219,7 +226,10 @@ BOOL CTClientApp::InitInstance()
 #if defined(_WIN64) && defined(_MSC_VER)
 	DWORD traceLength = GetEnvironmentVariableW(L"TCLIENT_CRT_TRACE", invalidTracePath, MAX_PATH);
 	if(traceLength && traceLength < MAX_PATH)
+	{
 		previousInvalid = _set_invalid_parameter_handler(TraceInvalidParameter);
+		signal(SIGABRT, [](int) { TraceFailure(); });
+	}
 #endif
 	//HS DEV
 #ifdef USE_HS
@@ -402,8 +412,8 @@ BOOL CTClientApp::InitInstance()
 	else if(trace && *trace && compare && !strcmp(compare, "stalls"))
 		windowTitle += _T(" [SPIKY A/B]");
 	const char* graphics = getenv("TCLIENT_GRAPHICS");
-	if(graphics && !strcmp(graphics,"modern"))
-		windowTitle += _T(" [GRAFIKA 4.7.6]");
+	if(graphics && (!strcmp(graphics,"modern") || !strcmp(graphics,"preferred")))
+		windowTitle += _T(" [GRAFIKA 4.8.2]");
 	m_pTachyonWnd->SetWindowText(windowTitle);
 #ifdef _WIN32
 	// Both sizes, on the window and its class: the taskbar and Alt+Tab read either.
@@ -756,6 +766,7 @@ void CTClientApp::ExitLoadThread( BYTE bCancelCMD)
 void CTClientApp::LoadStdProfileSettings()
 {
 	CTachyonApp::LoadStdProfileSettings();
+	CTSettingFrame::LoadGraphicsOptions();
 
 	m_pTachyonWnd->m_Device.m_option.m_bUseSHADER = FALSE;
 

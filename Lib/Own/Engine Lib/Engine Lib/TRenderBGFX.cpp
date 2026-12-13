@@ -2084,7 +2084,7 @@ namespace
 			vINIT.type = bgfx::RendererType::Count;
 			vINIT.swapChain.nwh = hWnd;
 
-			vINIT.type = ChooseRenderer();
+			vINIT.type = ChooseRenderer(vINIT);
 
 #ifndef _WIN32
 			// Elsewhere the window is SDL's (hWnd): bgfx draws in its Wayland surface or X11
@@ -2125,16 +2125,22 @@ namespace
 			}
 		}
 
-		// Settings/BGFXRenderer (Auto, D3D11, D3D12, Vulkan or OpenGL), or the TCLIENT_RENDERER
+		// Settings/BGFXRenderer (Auto, D3D11, D3D12, WARP11, WARP12, Vulkan or OpenGL), or the TCLIENT_RENDERER
 		// environment variable over it. Auto, or a renderer this system lacks, lets bgfx choose.
-		static bgfx::RendererType::Enum ChooseRenderer()
+		static bgfx::RendererType::Enum ChooseRenderer(bgfx::Init& init)
 		{
 			const char *pRENDERER = getenv("TCLIENT_RENDERER");
 
 			if(!pRENDERER)
 				pRENDERER = g_strRENDERER.c_str();
 
-#ifndef _WIN32
+#ifdef _WIN32
+			if(!_stricmp(pRENDERER, "WARP11") || !_stricmp(pRENDERER, "WARP12"))
+			{
+				init.vendorId = BGFX_PCI_ID_SOFTWARE_RASTERIZER;
+				pRENDERER = !_stricmp(pRENDERER, "WARP11") ? "D3D11" : "D3D12";
+			}
+#else
 			// WSL's GPU is reached through Mesa's D3D12 OpenGL driver; its Vulkan is the CPU's.
 			if( (!*pRENDERER || !_stricmp( pRENDERER, "auto")) && !access( "/dev/dxg", F_OK) )
 				pRENDERER = "opengl";
@@ -2253,8 +2259,7 @@ namespace
 			bgfx::touch(0);
 			m_uiPrepared = m_nRenderer == bgfx::RendererType::Direct3D12 && PrepareUiTile();
 			TPERF_LAP("wnd post");
-			if(m_pFrameCSV)
-				PaceCapture();
+			PaceFrame();
 			int64_t nSubmit = (profile || m_pFrameCSV) ? bx::getHPCounter() : 0;
 			m_vGL.Acquire();
 			bgfx::frame();
@@ -3298,6 +3303,21 @@ namespace
 			bgfx::setPaletteColor( 0, 0.0f, 0.0f, 0.0f, 0.0f);
 
 			m_nRenderer = bgfx::getRendererType();
+			auto& device = GraphicsDevice();
+			const auto* info = bgfx::getCaps();
+			device.activeDX = m_nRenderer == bgfx::RendererType::Direct3D12 ? 12 :
+				m_nRenderer == bgfx::RendererType::Direct3D11 ? 11 : 0;
+			device.activeCPU = device.activeDX && (info->vendorId == BGFX_PCI_ID_SOFTWARE_RASTERIZER ||
+				(info->vendorId == 0x1414 && info->deviceId == 0x008c));
+			device.selectedDX = device.activeDX;
+			device.selectedCPU = device.activeCPU;
+			if(const char* log = getenv("TCLIENT_DEVICE_LOG"))
+				if(FILE* file = TFileOpen(log, "wx"))
+				{
+					fprintf(file,"%s %s vendor=%04x device=%04x\n", bgfx::getRendererName(m_nRenderer),
+						device.activeCPU ? "CPU" : "GPU", unsigned(info->vendorId), unsigned(info->deviceId));
+					fclose(file);
+				}
 			// Opt-in capture, independent of the on-screen profiler. Never replace a previous run.
 			auto& capture = WorldCapture();
 			capture = TWorldCapture{};
@@ -4308,11 +4328,12 @@ namespace
 				(m_vRS[D3DRS_ALPHAFUNC] == D3DCMP_GREATER || m_vRS[D3DRS_ALPHAFUNC] == D3DCMP_GREATEREQUAL);
 			// Alpha testing alone also matches stonework, fences and tents.
 			// Check the actual stage-0 material per part, including mixed meshes.
-			const bool sway = geometry && casters && plantHeight > 0 && cutout &&
+			const bool foliage = geometry && casters && plantHeight > 0 && cutout &&
 				(vLayout.m_dwShader & 3) == 0 && m_pTEXTURE[0]->m_bWindFoliage;
+			const bool sway = foliage && m_fx.windStrength > 0;
 			const bool ridge = geometry && distant;
 			DWORD programKey = vLayout.m_dwShader | (surface ? PROGRAM_WATER : bFast ? PROGRAM_FAST : 0);
-			if(ridge || sway)
+			if(ridge || foliage)
 			{
 				SetLandscape(ridge ? 1.0f : 2.0f);
 				programKey |= PROGRAM_LANDSCAPE;
@@ -4361,18 +4382,18 @@ namespace
 			if(surface)
 			{
 				bgfx::setTexture(4, m_fx.waterSampler, bgfx::getTexture(m_fx.snapshot), FX_LINEAR);
-				bgfx::setUniform(m_fx.sceneData, m_fx.data, 19);
+				bgfx::setUniform(m_fx.sceneData, m_fx.data, Effects::SceneVectors);
 				dwState &= ~(BGFX_STATE_BLEND_MASK | BGFX_STATE_BLEND_EQUATION_MASK);
 				++m_fx.waterDraws;
 			}
 			float wind[4] = {};
 			if(sway)
 			{
-				SetVec4(wind, m_fx.data[55], rootY, 1.0f/plantHeight, fminf(0.16f, 0.075f*plantHeight));
+				SetVec4(wind, m_fx.data[55], rootY, 1.0f/plantHeight, m_fx.windStrength * fminf(0.16f, 0.075f*plantHeight));
 				++m_fx.windDraws;
 			}
 			SendUniform(m_fx.wind, wind, 1);
-			const bool cast = geometry && casters && (dwState & BGFX_STATE_WRITE_Z) &&
+			const bool cast = geometry && casters && m_fx.data[76] > 0 && (dwState & BGFX_STATE_WRITE_Z) &&
 				(dwState & BGFX_STATE_DEPTH_TEST_MASK) && (cutout || !m_vRS[D3DRS_ALPHABLENDENABLE] ||
 				(m_vRS[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA && m_vRS[D3DRS_DESTBLEND] == D3DBLEND_INVSRCALPHA));
 			bgfx::setState(dwState, dwFactor);
@@ -4381,7 +4402,7 @@ namespace
 			{
 				SubmitCascades(vLayout.m_dwShader, dwState, wind, cutout, actor);
 				if(actor) ++m_fx.actorCasters;
-				if(sway) ++m_fx.foliageCasters;
+				if(foliage) ++m_fx.foliageCasters;
 			}
 
 			if(m_pDUMP)
@@ -4399,14 +4420,17 @@ namespace
 		// are written to %TEMP%\tclient-bgfx-dump.txt (states, textures, screen rectangle).
 		// Frame timings for the overlay. A frame is the time between two Presents; bgfx is
 		// the time spent in bgfx::frame (submitting to the driver), the game is the rest.
-		// Opt-in measurement only. Pace submission starts, not just CPU time
+		// Pace submission starts, not just CPU time
 		// spent building draws. Never accumulate a debt after a slow frame.
-		void PaceCapture()
+		void PaceFrame()
 		{
 			m_paceSleep = 0;
 			m_pacePeriod = 0;
 			m_paceLimit = 0;
-			if(!WorldCapture().frame.inWorld || !(m_pacingTest || m_pacingFixed))
+			// Explicit measurements own their timing, including uncapped periods.
+			const bool measuring = m_pFrameCSV && (m_pacingTest || m_pacingFixed);
+			const unsigned limit = GraphicsOptions().fps;
+			if(measuring ? !WorldCapture().frame.inWorld : !limit)
 			{
 				m_paceStart = m_lastSubmit = 0;
 				return;
@@ -4416,11 +4440,11 @@ namespace
 			if(!m_paceStart)
 				m_paceStart = now;
 			const int64_t seconds = (now - m_paceStart) / freq;
-			if(m_pacingTest && seconds >= 8)
+			if(measuring && m_pacingTest && seconds >= 8)
 				m_pacePeriod = unsigned(1 + TMin(int64_t(8), (seconds - 8) / 15));
-			if(m_pacingFixed || (m_pacePeriod && !(m_pacePeriod & 1)))
+			if(!measuring || m_pacingFixed || (m_pacePeriod && !(m_pacePeriod & 1)))
 			{
-				m_paceLimit = 240;
+				m_paceLimit = measuring ? 240 : limit;
 				const int64_t remaining = freq / m_paceLimit - (now - m_lastSubmit);
 				if(m_lastSubmit && remaining > 0)
 				{

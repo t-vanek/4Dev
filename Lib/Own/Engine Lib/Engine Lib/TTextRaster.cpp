@@ -36,7 +36,8 @@ namespace
 			Gdiplus::Graphics vGDI(hDC);
 			Gdiplus::RectF vRECT;
 
-			vGDI.SetTextRenderingHint((Gdiplus::TextRenderingHint) nRenderingHint);
+			vGDI.SetTextRenderingHint(pFont->GetLogFont().lfQuality == NONANTIALIASED_QUALITY
+				? Gdiplus::TextRenderingHintSingleBitPerPixel : (Gdiplus::TextRenderingHint)nRenderingHint);
 
 			if(bTrailingSpaces)
 			{
@@ -91,7 +92,8 @@ namespace
 				else
 					vFORMAT.SetLineAlignment(Gdiplus::StringAlignmentNear);
 
-				vGDI.SetTextRenderingHint((Gdiplus::TextRenderingHint) nRenderingHint);
+				vGDI.SetTextRenderingHint(pFont->GetLogFont().lfQuality == NONANTIALIASED_QUALITY
+					? Gdiplus::TextRenderingHintSingleBitPerPixel : (Gdiplus::TextRenderingHint)nRenderingHint);
 				vGDI.DrawString(
 					lpszText, -1,
 					&vFONT,
@@ -917,4 +919,7 @@ void CTTextRaster::Draw( CFont *pFont, LPCWSTR lpszText, int nRenderingHint, FLO
 #endif
 
 	DrawFontFiles( pFont, lpszText, fLeft, fTop, fWidth, fHeight, nFormat, nWidth, nHeight, pCoverage);
+	if(pFont->GetLogFont().lfQuality == 3) // NONANTIALIASED_QUALITY on Windows
+		for(size_t i=0; i<size_t(nWidth)*nHeight; ++i)
+			pCoverage[i] = pCoverage[i] >= 128 ? 255 : 0;
 }

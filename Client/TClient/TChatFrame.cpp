@@ -947,6 +947,7 @@ void CTChatFrame::ResetSetting()
 	theApp.WriteProfileInt(_T(REG_KEY), _T(REG_SET_NOTCHATPOSX), (DWORD)(-211));
 	theApp.WriteProfileInt(_T(REG_KEY), _T(REG_SET_NOTCHATPOSY), (DWORD)(132));
 	theApp.WriteProfileInt(_T(REG_KEY), _T(REG_SET_NOTCHATBASIS), TBASISPOINT_CENTER_TOP);
+	theApp.WriteProfileInt(_T(REG_KEY), _T("NOTCHATBASIS"), TBASISPOINT_CENTER_TOP);
 	theApp.WriteProfileInt(_T(REG_KEY), _T(REG_SET_SHOWCHATPOSX), (DWORD)(-440));
 	theApp.WriteProfileInt(_T(REG_KEY), _T(REG_SET_SHOWCHATPOSY), (DWORD)(-79));
 	theApp.WriteProfileInt(_T(REG_KEY), _T(REG_SET_SHOWCHATBASIS), TBASISPOINT_RIGHT_MIDDLE);
@@ -989,8 +990,15 @@ void CTChatFrame::LoadSetting( BOOL bReset )
 	if( CHATFRAME_RESET_IDENTITY != theApp.GetProfileInt(_T(REG_KEY), _T(REG_RESET), T_INVALID) || bReset )
 	{
 		ResetSetting();
+		m_pHitTab = nullptr;
+		m_nCurTabIndex = 0;
+		m_iTabCount = TCHAT_SET_COUNT;
+		for(int i=0; i<TCHAT_SET_COUNT; ++i)
+		{
+			m_vListArray[i]->SetOuter(FALSE);
+			m_vTabArray[i]->EnableComponent(TRUE);
+		}
 	}
-		
 
 	UINT nCount = theApp.GetProfileInt(_T(REG_KEY), _T(REG_SET_MAXLIST), T_INVALID);
 	
@@ -1036,6 +1044,7 @@ void CTChatFrame::LoadSetting( BOOL bReset )
 		CRect rtDefault = GetDefaultListRect();
 		CRect rc;
 		m_vListArray[i]->m_strTitle = strTitle;
+		m_vListArray[i]->m_pTab->m_strText = strTitle;
 		m_vListArray[i]->GetComponentRect( &rc );
 		m_vListArray[i]->MoveComponent( CPoint(rtDefault.left, rtDefault.bottom - rc.Height()) );
 
@@ -1104,10 +1113,21 @@ void CTChatFrame::LoadSetting( BOOL bReset )
 	m_vCompOffset = CPoint(x,y);
 	m_bBasisPoint = basis;
 	
-	for(int l=TCHAT_SET_COUNT; l<m_vListArray.size(); l++)
-		DeleteList(m_vListArray[l]);
-
+	// Keep matching windows on reload. Erasing from the front used to skip
+	// every other detached list and accumulate duplicate windows.
 	UINT nCountOut = theApp.GetProfileInt(_T(REG_KEY), _T(REG_SET_OUTMAXLIST), 0);
+	while(m_vListArray.size() > size_t(TCHAT_SET_COUNT) + nCountOut)
+	{
+		auto* list = m_vListArray.back();
+		CTChatTabButton* tab = nullptr;
+		for(auto* candidate : m_vTabArray)
+			if(candidate->GetChatList() == list) { tab = candidate; break; }
+		if(m_pSelectTab == tab) m_pSelectTab = m_vTabArray[0];
+		if(m_pHitTab == tab) m_pHitTab = nullptr;
+		DeleteList(list);
+		delete tab;
+		delete list;
+	}
 	for( INT i=0; i< nCountOut; ++i )
 	{
 		str.Format( _T(REG_SET_OUTCHATHEIGHT), i );
@@ -1131,7 +1151,7 @@ void CTChatFrame::LoadSetting( BOOL bReset )
 		str.Format(_T(REG_SET_OUTCHATFLAG), i);
 		DWORD flag = theApp.GetProfileInt(_T(REG_KEY), str, T_INVALID);
 
-		AddList(flag);
+		if(i+TCHAT_SET_COUNT >= m_vListArray.size()) AddList(flag);
 		
 		m_vListArray[i+TCHAT_SET_COUNT]->m_vCompOffset = CPoint(x,y);
 		m_vListArray[i+TCHAT_SET_COUNT]->m_bBasisPoint = basis;
@@ -1140,10 +1160,18 @@ void CTChatFrame::LoadSetting( BOOL bReset )
 		m_vListArray[i+TCHAT_SET_COUNT]->SetOuter(TRUE);
 		m_vListArray[i+TCHAT_SET_COUNT]->SetDragEnable(TRUE);
 		m_vListArray[i+TCHAT_SET_COUNT]->ResetPosition();
-		m_vListArray[i+TCHAT_SET_COUNT]->m_strTitle = strTitle;
+		auto* outer = m_vListArray[i+TCHAT_SET_COUNT];
+		outer->m_strTitle = strTitle;
+		outer->m_pTab->m_strText = strTitle;
 
 		if( flag != T_INVALID )
 			m_vListArray[i+TCHAT_SET_COUNT]->SetChatFlag(flag);
+	}
+	if(bReset)
+	{
+		ChangeSelection(m_vTabArray[0]);
+		ResetPosition();
+		ShowComponent(m_bChatFrameVisible);
 	}
 
 //#ifdef DEBUG

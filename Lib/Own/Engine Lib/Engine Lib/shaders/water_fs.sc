@@ -54,7 +54,7 @@ void main()
 	float previous = 0.0;
 	for (int i = 1; i <= 16; ++i)
 	{
-		if (confidence <= 0.0) break;
+		if (confidence <= 0.0 || float(i) > u_scene[20].x) break;
 		float travel = 0.17 * float(i*i);
 		vec3 rayPoint = surface + ray * travel;
 		vec3 hit = projectRay(rayPoint);

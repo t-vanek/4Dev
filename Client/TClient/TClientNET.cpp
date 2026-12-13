@@ -1696,6 +1696,27 @@ void CTClientNET::DefaultPosition(CPoint* vBASIS, BOOL bRestore)
 			for (INT i = 0; i < TLOGINFRAME_COMP_COUNT; ++i)
 			{
 				TComponent* pCOMP = pFRAME->FindKid(vCOMP[i][0]);
+				if(pCOMP && (vCOMP[i][0] == ID_CTRLINST_LOGIN || vCOMP[i][0] == ID_CTRLINST_HOMEPAGE))
+				{
+					// Keep the localized caption on one line with a wider UI font.
+					CSize text, box;
+					pCOMP->GetComponentSize(&box);
+					pCOMP->GetTextExtentPoint(pCOMP->m_strText, text);
+					if(box.cx && text.cx > box.cx)
+					{
+						CPoint pos;
+						pCOMP->GetComponentPos(&pos);
+						pos.x -= vCOMP[i][0] == ID_CTRLINST_LOGIN ? 3 : text.cx+4-box.cx;
+						for(auto it=pCOMP->GetFirstKidsFinder(); !pCOMP->EndOfKids(it); )
+						{
+							auto* image = pCOMP->GetNextKid(it);
+							image->SetScale(float(text.cx+4)/box.cx,1.0f,TRUE);
+							image->SetComponentSize(CSize(text.cx+4,box.cy));
+						}
+						pCOMP->MoveComponent(pos);
+						pCOMP->SetComponentSize(CSize(text.cx+4, box.cy));
+					}
+				}
 				if (i == 9)
 				{
 					pCOMP->LoadOwnIMG(".\\Data\\IMG\\Custom\\Logo.png");

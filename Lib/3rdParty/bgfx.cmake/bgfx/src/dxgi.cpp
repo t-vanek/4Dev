@@ -406,10 +406,35 @@ namespace bgfx
 				DX_RELEASE(adapter, adapter == m_adapter ? 1 : 0);
 			}
 
+#if BX_PLATFORM_WINDOWS
+			// A WARP request is not a PCI vendor match. Select the software
+			// adapter explicitly before the default adapter (GPU 0) fallback.
+			if (D3D_DRIVER_TYPE_WARP == m_driverType && NULL == m_adapter)
+			{
+				IDXGIFactory4* factory4 = NULL;
+				hr = m_factory->QueryInterface(IID_IDXGIFactory4, (void**)&factory4);
+				if (SUCCEEDED(hr))
+				{
+					hr = factory4->EnumWarpAdapter(IID_IDXGIAdapter3, (void**)&m_adapter);
+					factory4->Release();
+				}
+				if (SUCCEEDED(hr))
+				{
+					// Both D3D11 and D3D12 receive this explicit adapter.
+					m_driverType = D3D_DRIVER_TYPE_UNKNOWN;
+				}
+				else
+				{
+					BX_TRACE("WARP unavailable, using default adapter (0x%08x).", hr);
+				}
+			}
+#endif
 			if (NULL == m_adapter)
 			{
 				hr = m_factory->EnumAdapters(0, reinterpret_cast<IDXGIAdapter**>(&m_adapter) );
 				BX_WARN(SUCCEEDED(hr), "EnumAdapters failed 0x%08x.", hr);
+				if (FAILED(hr) || NULL == m_adapter)
+					return false;
 				m_driverType = D3D_DRIVER_TYPE_UNKNOWN;
 			}
 

@@ -183,10 +183,79 @@ a minute. The report counts player color passes including mounted draws,
 excluding UI and transparent depth prepasses. A missing pose can also be
 a non-character object. Counters do not verify the final pixels.
 
-Set `TCLIENT_RENDERER=D3D12` and `TCLIENT_GRAPHICS=modern` for the process only.
-Unset the second variable to use the standard renderer. Unsupported backends and
-ghost scenes keep the standard path. Login and HUD rendering stay outside the
-world effects. If requested, `TCLIENT_FX_LOG` must point to a new file.
+### Graphics and interface tabs (4.8.2)
+
+Use `Client/Merit-grafiku-4.8.cmd` to capture a session. Open Nastavení > Grafika.
+The first row selects the rendering device (GPU or Microsoft WARP on the CPU)
+and DirectX version. Both changes apply after restarting the client. The footer
+reports the active device and any pending change. The optional `TCLIENT_DEVICE_LOG`
+records the active renderer, vendor and device IDs in a new file.
+
+`[Settings]` in `Game/config.ini` stores the pair in `BGFXRenderer`. Values are
+`D3D11`, `D3D12`, `WARP11` or `WARP12`. To recover from a slow software launch,
+start with `TCLIENT_RENDERER=D3D12` and select the desired hardware setting
+or edit the key with the client closed. The environment overrides the file.
+The existing Auto, Vulkan and OpenGL selections remain available in the file.
+
+VSync beside the FPS cap stores PresentationInterval (1 or -2147483648)
+and takes effect on restart. The character contact shadow toggle beside
+FXAA changes ObjSHADOW live, independently of CSM and the map shadow.
+The original engine detail level can still suppress these shadows.
+
+Nastaveni > Rozhrani controls same-name monster labels (GroupMonNames,
+GroupMonNamesNear in world units and GroupMonNamesRatio as a percentage).
+These changes apply live. The sample previews Font, FontSize and FontQuality.
+Use the save button to commit the three together for the next launch.
+Switching tabs discards an unsaved font preview. Selecting the default font
+restores the skin face, 100% and antialiasing in the preview.
+
+Regression check with a disposable copy of config.ini:
+1. Move a gauge and rename a chat tab. Select each reset and cancel it.
+   Confirm that the custom gauge and title remain.
+2. Confirm chat reset. Check default tabs, filters and one result window.
+   The gauge position must remain. Rename a chat tab again.
+3. Confirm panel reset. Check gauge, minimap, hotkeys and inventory anchors.
+   The chat title must remain. Restart to verify both layouts.
+4. Toggle grouping off and verify the distance and strength are disabled.
+   Turn it on and change both. Set the font to Verdana 120%, toggle smoothing,
+   save and restart. Check the sample, login label and all four tabs.
+5. Check VSync and the shadow toggle after restart and restore defaults.
+
+The second row selects classic or modern rendering and a quality preset.
+Modern effects require DirectX 12. Ghost scenes keep the standard path.
+Switching to classic skips the modern passes immediately. Once allocated,
+their render targets remain cached until logout, device reset or shutdown
+so toggling back can reuse the same buffers. Water and each CSM resolution
+are allocated on demand. All three CSM pairs together use about 30 MiB
+before driver allocation overhead.
+Click the left or right half of a control to step backward or forward.
+Hover over a row to see its description. Effect changes are live and saved
+under `[Graphics]`. The measurement launcher prefers modern rendering on
+first use and respects the saved mode thereafter. Pass `classic` or `modern`
+to force that startup mode for a diagnostic run.
+
+| Preset | CSM size / range | SSAO samples | Water reflection steps | Wind | FXAA | Bloom |
+| --- | --- | --- | --- | --- | --- | --- |
+| Low | Off | Off | Legacy water | Weak | Off | 0% |
+| Medium | 768 / 32 | 4 | 8 | Normal | On | 50% |
+| High | 1024 / 52 | 7 | 16 | Normal | On | 75% |
+| Ultra | 1536 / 76 | 10 | 16 | Normal | On | 100% |
+
+Changing an effect creates a custom profile from the displayed values.
+Switching presets preserves this custom profile, exposure and FPS limit.
+Restore graphics resets effects to Ultra, exposure to 100% and FPS to
+uncapped. It retains custom values and the selected rendering device.
+Bloom at zero disables extraction. Wind changes motion only. The System
+map shadow setting is for classic terrain and is disabled in modern mode.
+
+The FPS limit applies to menus and gameplay even without CSV logging.
+Explicit pacing tests override it without changing settings. Check for
+16.7 ms frames at 60 FPS. Test CSM outdoors by toggling off and back on.
+Check that shadow draws fall to zero and return while wind stays active.
+Verify a saved renderer by comparing the device log after relaunch.
+Check closing the client both during initial loading and at the login screen.
+
+If requested, `TCLIENT_FX_LOG` must point to a new file.
 It records the first and each 120th processed world frame, resolution, submitted
 shadow/water/wind draws and view count at resolve. Use `TCLIENT_FRAME_CSV` for
 frame times and leave `TCLIENT_WORLD_AB` unset for a continuous test.
