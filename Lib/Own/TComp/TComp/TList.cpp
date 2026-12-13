@@ -213,7 +213,7 @@ TListItem* TList::GetHitItem(const CPoint& pt, INT* outColumn)
 	return NULL;
 }
 
-DWORD TList::GetHitItemData(const CPoint& pt)
+DWORD_PTR TList::GetHitItemData(const CPoint& pt)
 {
 	TListItem* pItem = GetHitItem(pt);
 	if (pItem)

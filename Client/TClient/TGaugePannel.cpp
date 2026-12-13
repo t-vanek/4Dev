@@ -2102,7 +2102,7 @@ void CTGaugePannel::UpdateQuestINFO( CTClientQuest *pTQUEST)
 
 		for(; i<nCount; i++)
 		{
-			DWORD dwQuestID = m_pQList->GetItemData( i, TQLIST_COL_OBJ_STATUS);
+			DWORD dwQuestID = static_cast<DWORD>(m_pQList->GetItemData( i, TQLIST_COL_OBJ_STATUS));
 
 			if( dwQuestID == pTQUEST->m_pTQUEST->m_dwID )
 				break;
@@ -2184,7 +2184,7 @@ void CTGaugePannel::UpdateQuestINFO( CTClientQuest *pTQUEST)
 
 		for( int i=nCount - 1; i>=0; i--)
 		{
-			DWORD dwQuestID = m_pQList->GetItemData( i, 1);
+			DWORD dwQuestID = static_cast<DWORD>(m_pQList->GetItemData( i, 1));
 
 			if( dwQuestID == pTQUEST->m_pTQUEST->m_dwID )
 				m_pQList->DelItem(i);
@@ -2207,7 +2207,7 @@ void CTGaugePannel::UpdateAllQuestINFO( CTClientChar *pTCHAR)
 
 	for( int i=nCount - 1; i>=0; i--)
 	{
-		CTClientQuest *pTQUEST = pTCHAR->FindTQuest(m_pQList->GetItemData( i, TQLIST_COL_OBJ_STATUS));
+		CTClientQuest *pTQUEST = pTCHAR->FindTQuest(static_cast<DWORD>(m_pQList->GetItemData( i, TQLIST_COL_OBJ_STATUS)));
 
 		if( !pTQUEST || !pTQUEST->m_bCheckShowRight )
 			m_pQList->DelItem(i);
@@ -3086,7 +3086,7 @@ void CTGaugePannel::PushIcon( CPoint point)
 					else
 						m_bShowPath = TRUE;
 
-					m_dwCurQuestID = pItem->m_param;
+					m_dwCurQuestID = static_cast<DWORD>(pItem->m_param);
 				}
 
 				break;

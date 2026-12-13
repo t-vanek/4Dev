@@ -458,13 +458,13 @@ ITDetailInfoPtr CTDetailInfoManager::NewTournamentPlayerInst(
 ITDetailInfoPtr CTDetailInfoManager::NewTournamentPlayerInst(
 	CString strTitle,
 	CString strText,
-	int nLine,
+	DWORD_PTR matchKey,
 	const CRect& rc)
 {
 	return ITDetailInfoPtr( new CTTournamentPlayerInfo(
 		strTitle,
 		strText,
-		nLine,
+		matchKey,
 		rc ) );
 }
 

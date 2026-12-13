@@ -256,11 +256,14 @@ BOOL CTClientPet::TakeUp( CD3DDevice *pDevice,
 
 
 
-	if( m_pTakeUpChar )
+	if(m_pTakeUpChar || !m_OBJ.m_pOBJ || !m_pBone || m_OBJ.m_pOBJ->m_bPivotCount < 2)
 		return FALSE;
 
 	MAPDWORD::iterator itr = m_OBJ.m_pOBJ->m_mapPIVOT.find(dwPivot);
-	if( itr == m_OBJ.m_pOBJ->m_mapPIVOT.end() )
+	// A rider can only be hidden from the standalone pass if the saddle owns it.
+	if(itr == m_OBJ.m_pOBJ->m_mapPIVOT.end() ||
+		itr->second >= DWORD(m_OBJ.m_pOBJ->m_bPivotCount - 1) ||
+		m_mapEQUIP.find(itr->second + 1) != m_mapEQUIP.end())
 		return FALSE;
 
 	if (pChar->m_bIsStuned || pChar->m_bIsHolded || !pChar->m_bCanSelected)

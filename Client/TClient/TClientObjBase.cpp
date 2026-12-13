@@ -6411,91 +6411,7 @@ void CTClientObjBase::ApplyMatrix(CD3DDevice *pDevice)
 	TPERF_ZONE("*skeleton");
 	TPERF_COUNT( "apply", 1);
 
-	if (m_bRootID && m_vTSUBACT.m_pANI)
-	{
-		static FLOAT vWORLD[4 * 3 * MAX_PIVOT + 4];
-		LPANI pANI = GetCurANI();
-
-		if (pANI && pANI->m_pANI)
-		{
-			LPANI pTSUBANI = m_vTSUBACT.m_pANI;
-
-			pTSUBANI->m_pANI->m_fCurTime = m_fSubActTime;
-			pANI->m_pANI->m_fCurTime = m_fActTime;
-
-			LPANIDATA pTSUBDATA = pTSUBANI->m_pANI->GetAniData();
-			LPANIDATA pDATA = pANI->m_pANI->GetAniData();
-
-			if (pTSUBDATA && pTSUBDATA->m_pAni && pDATA && pDATA->m_pAni)
-			{
-				FLOAT fBlendTime = FLOAT(m_dwBlendTick) / FLOAT(m_dwBlend);
-				BYTE bBlend = m_dwBlendTick < m_dwBlend ? TRUE : FALSE;
-
-				LPD3DXMATRIX pInit = GetMeshMatrix();
-
-				pDATA->m_pAni->GetFrameMatrix(
-					m_pBone,
-					bBlend ? m_pBlend : NULL,
-					bBlend ? m_pBlendKEY : NULL,
-					m_pPivot,
-					m_vPosition, 0,
-					pANI->m_pANI->m_fLocalTime,
-					fBlendTime);
-
-				pTSUBDATA->m_pAni->GetFrameMatrix(
-					m_pBone,
-					NULL,
-					NULL,
-					m_pPivot,
-					m_pBone[m_bRootID],
-					m_bRootID,
-					pTSUBANI->m_pANI->m_fLocalTime,
-					0.0f);
-
-				if (m_bUseSHADER)
-				{
-					D3DXMatrixTranspose((LPD3DXMATRIX)vWORLD, m_pBone);
-					for (int i = 0; i<pDATA->m_pAni->GetNodeCount(); i++)
-						D3DXMatrixTranspose((LPD3DXMATRIX)&vWORLD[12 * (i + 1)], TTEMP((pInit ? pInit[i] * m_pBone[i + 1] : m_pBone[i + 1])));
-
-					pDevice->m_pDevice->SetVertexShaderConstantF(
-						pDevice->m_vConstantVS[VC_WORLD],
-						vWORLD,
-						3 * (pDATA->m_pAni->GetNodeCount() + 1));
-				}
-				else
-				{
-					D3DXMATRIXA16 matScale;
-					D3DXMatrixScaling(&matScale, 2.0f, 2.0f, 2.0f);
-
-					pDevice->m_pDevice->SetTransform(D3DTS_WORLDMATRIX(0), &m_pBone[0]);
-
-					for (int i = 0; i<pDATA->m_pAni->GetNodeCount(); i++)
-						pDevice->m_pDevice->SetTransform(D3DTS_WORLDMATRIX(i + 1), pInit ? TTEMP((pInit[i] * m_pBone[i + 1])) : TTEMP((matScale*m_pBone[i + 1])));
-				}
-			}
-			else if (m_bUseSHADER)
-			{
-				D3DXMatrixTranspose((LPD3DXMATRIX)vWORLD, &m_vPosition);
-				pDevice->m_pDevice->SetVertexShaderConstantF(
-					pDevice->m_vConstantVS[VC_WORLD],
-					vWORLD, 3);
-			}
-			else
-				pDevice->m_pDevice->SetTransform(D3DTS_WORLD, &m_vPosition);
-		}
-		else if (m_bUseSHADER)
-		{
-			D3DXMatrixTranspose((LPD3DXMATRIX)vWORLD, &m_vPosition);
-			pDevice->m_pDevice->SetVertexShaderConstantF(
-				pDevice->m_vConstantVS[VC_WORLD],
-				vWORLD, 3);
-		}
-		else
-			pDevice->m_pDevice->SetTransform(D3DTS_WORLD, &m_vPosition);
-	}
-	else
-		CTachyonObject::ApplyMatrix(pDevice);
+	ApplyPose(pDevice, m_vTSUBACT.m_pANI, m_bRootID, m_fSubActTime);
 }
 
 void CTClientObjBase::DeleteOBJ(CTClientObjBase *pTOBJ)
@@ -7122,7 +7038,7 @@ void CTClientObjBase::CalcTMagicItemSFX(CD3DDevice *pDevice)
 	for (; itrOBJ != endOBJ; ++itrOBJ)
 	{
 		CTachyonObject* pEQUIP = itrOBJ->second;
-		if (!pEQUIP)
+		if (!pEQUIP || !m_pBone || !m_OBJ.m_pOBJ || itrOBJ->first >= m_OBJ.m_pOBJ->m_bPivotCount)
 			continue;
 
 		MAPTOBJSFXS::iterator finder = m_mapITEMOBJSFX.find(pEQUIP);

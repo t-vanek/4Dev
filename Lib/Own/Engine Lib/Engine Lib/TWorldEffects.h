@@ -10,7 +10,7 @@ struct TWorldEffects
 	virtual void SnapshotWater() = 0;
 	virtual void FinishWorldFX() = 0;
 	virtual void PrepareUiTexture(CTTexture* texture) = 0;
-	bool casters = false, water = false;
+	bool casters = false, water = false, actorPass = false;
 	bool exterior = false, distant = false;
 	DWORD fogColor = 0;
 	float rootY = 0, plantHeight = 0;

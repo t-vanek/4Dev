@@ -2663,7 +2663,7 @@ void CTClientGame::RenderTOBJ( LPLISTTOBJBASE pLIST,
 	CTachyonMesh::BeginGlobalDraw(m_pDevice->m_pDevice);
 	for( itTOBJ = pLIST->begin(); itTOBJ != pLIST->end(); itTOBJ++)
 	{
-		if( !(*itTOBJ)->m_bDynamicOBJ &&
+		if( *itTOBJ != m_pMainChar && !(*itTOBJ)->m_bDynamicOBJ &&
 			!(*itTOBJ)->m_bLastDraw )
 			RenderTOBJ( *itTOBJ, dwTick);
 
@@ -2771,20 +2771,25 @@ void CTClientGame::RenderTOBJ( LPLISTTOBJBASE pLIST,
 	CTachyonMesh::BeginGlobalDraw(m_pDevice->m_pDevice);
 	for( itTOBJ = pLIST->begin(); itTOBJ != pLIST->end(); itTOBJ++)
 		if( (*itTOBJ)->m_bDynamicOBJ &&
-			!(*itTOBJ)->m_bLastDraw && (!modern || *itTOBJ != m_pMainChar) )
+			!(*itTOBJ)->m_bLastDraw && *itTOBJ != m_pMainChar )
 			RenderTOBJ( *itTOBJ, dwTick);
 	CTachyonMesh::EndGlobalDraw(m_pDevice->m_pDevice);
 
 	CTachyonMesh::BeginGlobalDraw(m_pDevice->m_pDevice);
 	for( itTOBJ = pLIST->begin(); itTOBJ != pLIST->end(); itTOBJ++)
-		if((*itTOBJ)->m_bLastDraw && (!modern || *itTOBJ != m_pMainChar))
+		if((*itTOBJ)->m_bLastDraw && *itTOBJ != m_pMainChar)
 			RenderTOBJ( *itTOBJ, dwTick);
 	CTachyonMesh::EndGlobalDraw(m_pDevice->m_pDevice);
 
-	// PushDrawOBJ also puts the player in a dynamic list. Keep the final
-	// player pass once, including its internal fade/depth handling.
-	if(!modern || pLIST == &m_vMAP.m_vTDRAW)
-		RenderTOBJ( m_pMainChar, dwTick);
+	// The mount draws its rider through m_mapEQUIP in saddle space.
+	// Only the main world list owns the standalone player pass.
+	if(pLIST == &m_vMAP.m_vTDRAW)
+	{
+		const bool mounted = m_pMainChar->GetRidingPet() != nullptr;
+		if(WorldCapture().recording) WorldCapture().frame.mountedFrames = mounted;
+		if(!mounted && m_pMainChar->m_bAlpha)
+			RenderTOBJ(m_pMainChar, dwTick);
+	}
 
 	fDepthBias = EXTBIAS_BASE;
 	m_pDevice->m_pDevice->SetRenderState( D3DRS_DEPTHBIAS, *((LPDWORD) &fDepthBias));
@@ -2845,7 +2850,14 @@ void CTClientGame::RenderTOBJ( CTClientObjBase *pTOBJ,
 			vegetation->rootY = pTOBJ->GetPosition().y;
 			vegetation->plantHeight = pTOBJ->m_fSizeY;
 		}
+		// Inherit actor lighting through recursive equipment draws, including rigid parts.
+		const bool previousActor = vegetation && vegetation->actorPass;
+		if(vegetation)
+			vegetation->actorPass = pTOBJ == m_pMainChar || pTOBJ->m_bType == OT_PC ||
+				pTOBJ->m_bType == OT_MON || pTOBJ->m_bType == OT_NPC || pTOBJ->m_bType == OT_RECALL ||
+				pTOBJ->m_bType == OT_SELF || pTOBJ->m_bType == OT_COMPANION;
 		SetMaterial(pTOBJ);
+		const auto previousZWrite = pTOBJ->m_bZWrite;
 
 		if(pTOBJ->m_pTDBB)
 			pTOBJ->m_pTDBB->ResetTick();
@@ -2867,9 +2879,19 @@ void CTClientGame::RenderTOBJ( CTClientObjBase *pTOBJ,
 				D3DCOLORWRITEENABLE_BLUE);
 		}
 
+		// Track the player inside the color pass, including the saddle attachment.
+		// Exclude transparent depth prepasses, selection outlines and UI previews.
+		auto& capture = WorldCapture();
+		if(capture.recording)
+			capture.frame.playerInColorPass = static_cast<CTachyonObject*>(m_pMainChar);
 		pTOBJ->Render( m_pDevice, m_pCamera);
-		pTOBJ->m_bZWrite = TRUE;
-		if(vegetation) vegetation->plantHeight = 0;
+		capture.frame.playerInColorPass = nullptr;
+		pTOBJ->m_bZWrite = previousZWrite;
+		if(vegetation)
+		{
+			vegetation->plantHeight = 0;
+			vegetation->actorPass = previousActor;
+		}
 
 		if( bHighlight )
 			SetAmbient( 0, 0, 0);
@@ -13697,7 +13719,7 @@ void CTClientGame::OnRClick( UINT nFlags, CPoint pt)
 	TListItem* pListItem = m_pChatFrame->HitTestChatList( pt );
 	if( pListItem && pListItem->m_param != m_pMainChar->m_dwID && !m_pMainChar->IsFlashed() )
 	{
-		CTClientChar* pChar = FindPlayer( pListItem->m_param );
+		CTClientChar* pChar = FindPlayer( static_cast<DWORD>(pListItem->m_param) );
 		CTChatListItem* pChatListItem = static_cast<CTChatListItem*>( pListItem );
 
 		if( pChar )

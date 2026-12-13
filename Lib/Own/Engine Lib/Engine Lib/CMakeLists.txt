@@ -54,8 +54,6 @@ if(MSVC)
 endif()
 target_include_directories(TRenderBGFX PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${TCLIENT_LIB_3RD}/stb_image_write")
 target_link_libraries(TRenderBGFX
-    PUBLIC
-        tclient_dxsdk
     PRIVATE
         tclient_options
         bgfx
@@ -66,13 +64,8 @@ target_link_libraries(TRenderBGFX
         $<$<NOT:$<PLATFORM_ID:Windows>>:SDL3::SDL3-static>
 )
 
-# The Direct3D 9 backend of the render layer.
-if(NOT TCLIENT_NO_D3D9)
-    list(APPEND EngineLib_SOURCES TRenderD3D9.cpp)
-endif()
-
 add_library(EngineLib STATIC ${EngineLib_SOURCES})
-target_compile_definitions(EngineLib PRIVATE ${TCLIENT_WIN32_DEFS} NDEBUG TCLIENT_BGFX)
+target_compile_definitions(EngineLib PRIVATE ${TCLIENT_WIN32_DEFS} NDEBUG)
 target_compile_options(EngineLib PRIVATE ${TCLIENT_NO_GS})
 target_include_directories(EngineLib
     PUBLIC
@@ -88,14 +81,13 @@ target_include_directories(EngineLib
 # zlib: the prebuilt library on Windows, the system's on Linux.
 if(WIN32)
     target_include_directories(EngineLib PUBLIC "${TCLIENT_LIB_3RD}/zlib/include")
-    target_link_directories(EngineLib PUBLIC "${TCLIENT_LIB_3RD}/zlib/lib/${TCLIENT_ARCH}")
+    target_link_directories(EngineLib PUBLIC "${TCLIENT_LIB_3RD}/zlib/lib/x64")
     target_link_libraries(EngineLib PUBLIC zlibstatic)
 else()
     target_link_libraries(EngineLib PUBLIC ZLIB::ZLIB)
 endif()
 target_link_libraries(EngineLib
     PUBLIC
-        tclient_dxsdk
         TCML
         SDL3::SDL3-static
     PRIVATE

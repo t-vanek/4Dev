@@ -32,7 +32,13 @@
 #pragma warning(push)
 #pragma warning(disable:4067)    /* newline for __has_include_next */
 
-#if defined(__clang__) && __has_include_next(<stdatomic.h>)
+#if defined(__clang__)
+#  if __has_include_next(<stdatomic.h>)
+#    define DAV1D_CLANG_STDATOMIC 1
+#  endif
+#endif
+#ifdef DAV1D_CLANG_STDATOMIC
+#  undef DAV1D_CLANG_STDATOMIC
    /* use the clang stdatomic.h with clang-cl*/
 #  include_next <stdatomic.h>
 #else /* ! stdatomic.h */

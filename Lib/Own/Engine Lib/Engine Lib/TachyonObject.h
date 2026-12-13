@@ -170,6 +170,9 @@ public:
 
 protected:
 	virtual void ApplyMatrix( CD3DDevice *pDevice);
+	void ApplyPose(CD3DDevice* device, LPANI secondary, BYTE root, FLOAT secondaryTime);
+	bool BindSkin(CD3DDevice* device, CTachyonMesh* mesh, CTachyonMesh*& bound);
+	UINT m_poseNodes = 0, m_blendNodes = 0;
 	virtual void ApplyTexture(
 		CD3DDevice *pDevice,
 		LPOBJTEX pTEX,

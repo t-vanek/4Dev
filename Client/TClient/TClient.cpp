@@ -2,6 +2,11 @@
 //
 
 #include "stdafx.h"
+
+#if !defined(_M_X64) && !defined(__x86_64__)
+#error TClient requires an x64 compiler target.
+#endif
+static_assert(sizeof(void*) == 8, "TClient requires 64-bit pointers.");
 #include "TClient.h"
 #include "GameConfig.h"
 #include "TClientWnd.h"
@@ -235,11 +240,6 @@ BOOL CTClientApp::InitInstance()
 	}*/
 #endif
 	
-	static DWORD vVS[VS_COUNT] = {
-		IDR_VS_WMESH,		// VS_WMESHVERTEX
-		IDR_VS_MESH,		// VS_MESHVERTEX
-		IDR_VS_LVERTEX};	// VS_LVERTEX
-
 	static WORD vConstantVS[VC_COUNT] = {
 		0,		// VC_COMMON
 		397,	// VC_WORLD
@@ -255,32 +255,6 @@ BOOL CTClientApp::InitInstance()
 		269,	// VC_LIGHTDIFFUSE
 		11,		// VC_LIGHTDIR
 		0};		// VC_SKINNING
-
-	static DWORD vPS[PS_COUNT] = {
-		IDR_PS_STAGE1,
-		IDR_PS_MODULATE,
-		IDR_PS_MODULATE2X,
-		IDR_PS_MODULATE4X,
-		IDR_PS_ADD,
-		IDR_PS_ADDSIGNED,
-		IDR_PS_ADDSIGNED2X,
-		IDR_PS_SUBTRACT,
-		IDR_PS_ADDSMOOTH,
-		IDR_PS_BLENDDIFFUSEALPHA,
-		IDR_PS_BLENDTEXTUREALPHA,
-		IDR_PS_BLENDFACTORALPHA,
-		IDR_PS_BLENDTEXTUREALPHAPM,
-		IDR_PS_BLENDCURRENTALPHA,
-		IDR_PS_MODULATEALPHA_ADDCOLOR,
-		IDR_PS_MODULATECOLOR_ADDALPHA,
-		IDR_PS_MODULATEINVALPHA_ADDCOLOR,
-		IDR_PS_MODULATEINVCOLOR_ADDALPHA,
-		IDR_PS_DOTPRODUCT3,
-		IDR_PS_MULTIPLYADD,
-		IDR_PS_LERP,
-		IDR_PS_SHADER,
-		IDR_PS_DETAILMAP,
-		IDR_PS_MAP};
 
 	static WORD vConstantPS[PC_COUNT] = {
 		2,		// PC_COMMON
@@ -429,7 +403,7 @@ BOOL CTClientApp::InitInstance()
 		windowTitle += _T(" [SPIKY A/B]");
 	const char* graphics = getenv("TCLIENT_GRAPHICS");
 	if(graphics && !strcmp(graphics,"modern"))
-		windowTitle += _T(" [GRAFIKA 4.6]");
+		windowTitle += _T(" [GRAFIKA 4.7.2]");
 	m_pTachyonWnd->SetWindowText(windowTitle);
 #ifdef _WIN32
 	// Both sizes, on the window and its class: the taskbar and Alt+Tab read either.
@@ -445,12 +419,7 @@ BOOL CTClientApp::InitInstance()
 #endif
 
 	memcpy( m_pTachyonWnd->m_Device.m_vConstantVS, vConstantVS, VC_COUNT * sizeof(WORD));
-	memcpy( m_pTachyonWnd->m_Device.m_dwVertexShader, vVS, VS_COUNT * sizeof(DWORD));
-
 	memcpy( m_pTachyonWnd->m_Device.m_vConstantPS, vConstantPS, PC_COUNT * sizeof(WORD));
-	memcpy( m_pTachyonWnd->m_Device.m_dwPixelShader, vPS, PS_COUNT * sizeof(DWORD));
-
-	m_pTachyonWnd->m_Device.m_strResourceType = "SHADER";
 	if(!m_pTachyonWnd->InitDevices())
 	{
 		CString strTITLE;
@@ -465,28 +434,6 @@ BOOL CTClientApp::InitInstance()
 	}
 
 //	JHWIDLib::Start();
-
-	// 게임가드.
-	/*if( CTNationOption::RUSSIA )
-
-
-	{
-		if( CheckD3DDevice( (LPVOID)m_pTachyonWnd->m_Device.m_pDevice, "d3d9.dll" ) )
-		{
-			DWORD dwErrorCode = GetLastError();
-			CString strMsg;
-			CString strTitle;
-
-			strMsg.Format( "Error Code : %d", dwErrorCode );
-			strTitle = "Error";
-
-			CTWindow::ShowMessageBox( strMsg, strTitle, MB_OK );
-			
-			return FALSE;
-		}
-	}*/
-
-
 
 
 	m_pTachyonWnd->AdjustWindowSize(
@@ -810,7 +757,6 @@ void CTClientApp::LoadStdProfileSettings()
 {
 	CTachyonApp::LoadStdProfileSettings();
 
-	m_pTachyonWnd->m_Device.m_option.m_dwBehavior |= D3DCREATE_MULTITHREADED;
 	m_pTachyonWnd->m_Device.m_option.m_bUseSHADER = FALSE;
 
 	CTKeySetting::GetInstance()->LoadRegistry(TREGISTRY_KEY);

@@ -15,7 +15,7 @@
 
 #define NOMINMAX
 #include <windows.h>
-#include "TD3D9.h"
+#include "TD3DXMath.h"
 #include <TRenderDevice.h>
 #include "TThread.h"
 #include "TPerfLap.h"
@@ -1899,25 +1899,6 @@ namespace
 			m_vMAIN.m_bValid = (bPosition || bRHW) && m_dwStreams < (1 << 4);
 		}
 
-#ifndef TCLIENT_NO_D3D9
-		STDMETHOD(QueryInterface)( REFIID riid, void **ppvObj) override
-		{
-			if(!ppvObj)
-				return E_POINTER;
-
-			if( riid == __uuidof(IUnknown) )
-			{
-				AddRef();
-				*ppvObj = this;
-
-				return S_OK;
-			}
-
-			*ppvObj = NULL;
-			return E_NOINTERFACE;
-		}
-
-#endif
 
 		STDMETHOD_(ULONG, AddRef)() override
 		{
@@ -1934,15 +1915,6 @@ namespace
 			return ULONG(nRef);
 		}
 
-#ifndef TCLIENT_NO_D3D9
-		STDMETHOD(GetDevice)( IDirect3DDevice9 **ppDevice) override
-		{
-			if(ppDevice)
-				*ppDevice = NULL;
-
-			return D3DERR_INVALIDCALL;
-		}
-#endif
 
 		STDMETHOD(GetDeclaration)( D3DVERTEXELEMENT9 *pElement, UINT *pNumElements) override
 		{
@@ -2521,6 +2493,23 @@ namespace
 			m_bViewDirty = Count && pRects ? TRUE : FALSE;
 
 			return D3D_OK;
+		}
+
+		void SetSkinPalette(const D3DXMATRIX* pose, const D3DXMATRIX* inverseBind, UINT count) override
+		{
+			// Start a new palette, even after a larger actor or a rigid attachment.
+			m_nWorldCount = 1 + TMin(count, UINT(MAX_WORLD - 1));
+			m_vWORLD[0] = pose[0];
+			for(UINT i = 1; i < m_nWorldCount; ++i)
+				m_vWORLD[i] = inverseBind[i - 1] * pose[i];
+			m_nDirtyEnd = m_nWorldCount;
+			m_bWorldDirty = TRUE;
+			auto& capture = WorldCapture();
+			if(capture.recording)
+			{
+				++capture.frame.palettes;
+				capture.frame.paletteRows += m_nWorldCount;
+			}
 		}
 
 		HRESULT SetTransform( D3DTRANSFORMSTATETYPE State, const D3DMATRIX *pMatrix) override
@@ -3315,7 +3304,7 @@ namespace
 			{
 				m_pFrameCSV = TFileOpen( pCSV, "wx");
 				if(m_pFrameCSV)
-					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us\n", m_pFrameCSV);
+					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us,poses,missing_poses,palettes,palette_matrices,rigid_actor_draws,player_draws,mounted\n", m_pFrameCSV);
 				capture.recording = m_pFrameCSV != nullptr;
 				const char *ab = getenv("TCLIENT_WORLD_AB");
 				m_uploadCompare = capture.recording && ab && !strcmp(ab, "upload") &&
@@ -3819,7 +3808,7 @@ namespace
 				GetMaterialSource(m_vRS[D3DRS_SPECULARMATERIALSOURCE]),
 				GetMaterialSource(m_vRS[D3DRS_AMBIENTMATERIALSOURCE]),
 				GetMaterialSource(m_vRS[D3DRS_EMISSIVEMATERIALSOURCE]));
-			SetVec4( &vVS[8], m_vRS[D3DRS_COLORVERTEX] ? 1.0f : 0.0f, m_vRS[D3DRS_SPECULARENABLE] ? 1.0f : 0.0f, 0.0f, m_vMATERIAL.Power);
+			SetVec4( &vVS[8], m_vRS[D3DRS_COLORVERTEX] ? 1.0f : 0.0f, m_vRS[D3DRS_SPECULARENABLE] ? 1.0f : 0.0f, FLOAT(nWorld), m_vMATERIAL.Power);
 			ColorToVec4( m_vRS[D3DRS_AMBIENT], &vVS[12]);
 			SetVec4( &vVS[16], FLOAT(m_vVIEWPORT.X), FLOAT(m_vVIEWPORT.Y), FLOAT(TMax( 1U, m_vVIEWPORT.Width)), FLOAT(TMax( 1U, m_vVIEWPORT.Height)));
 			SetVec4( &vVS[20], m_vVIEWPORT.MinZ, m_vVIEWPORT.MaxZ, m_bHomogeneousDepth ? 1.0f : 0.0f, DWToFloat(m_vRS[D3DRS_DEPTHBIAS]));
@@ -4346,7 +4335,9 @@ namespace
 			SetPixelUniforms( bFast, vFAST, geometry && exterior && casters && !distant && !surface);
 
 			uint32_t dwFactor;
-			const bool actor = geometry && casters && (vLayout.m_dwShader & 3) == 2;
+			const bool actor = geometry && casters && (actorPass || (vLayout.m_dwShader & 3) == 2);
+			if(actor && (vLayout.m_dwShader & 3) == 0 && WorldCapture().recording)
+				++WorldCapture().frame.rigidActorDraws;
 			uint64_t dwState = GetState( nType, &dwFactor, geometry && casters, actor);
 
 			if( m_nPerfTest & 8 )
@@ -4382,7 +4373,7 @@ namespace
 			bgfx::submit(bgfx::ViewId(m_nView), hProgram, 0, cast ? BGFX_DISCARD_STATE : BGFX_DISCARD_ALL);
 			if(cast)
 			{
-				SubmitCascades(vLayout.m_dwShader, dwState, wind, cutout);
+				SubmitCascades(vLayout.m_dwShader, dwState, wind, cutout, actor);
 				if(actor) ++m_fx.actorCasters;
 				if(sway) ++m_fx.foliageCasters;
 			}
@@ -4456,14 +4447,16 @@ namespace
 					const double cpu = 1000000.0 / double(freq.QuadPart);
 					const double hp = 1000000.0 / fFreq;
 					fprintf(m_pFrameCSV, ",%d,%u,%u,%u,%u,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f"
-						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f\n",
+						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f,%u,%u,%u,%u,%u,%u,%u\n",
 						m_stallCompare, upload.bufferCopies, upload.pooledBuffers, upload.textureCreates,
 						frame.terrainBlocks, frame.game * cpu, frame.ui * cpu, frame.upload * cpu,
 						frame.terrainCheck * cpu, frame.terrainSelection * cpu, frame.terrainIndices * cpu,
 						frame.terrainTextures * cpu, upload.fenceWait * hp, upload.present * hp, upload.latency * hp,
 						upload.releases * hp, upload.textures * hp, upload.copies * hp, upload.buffers * hp,
 						upload.pipeline * hp, upload.queue * hp, upload.bufferCreates,
-						upload.maxBufferBytes, upload.bufferCreation * hp, upload.releasedResources, m_uiQuads, unsigned(m_uiPrepared), frame.panelPrepare * cpu);
+						upload.maxBufferBytes, upload.bufferCreation * hp, upload.releasedResources, m_uiQuads, unsigned(m_uiPrepared), frame.panelPrepare * cpu,
+						frame.poses, frame.missingPoses, frame.palettes, frame.paletteRows,
+						frame.rigidActorDraws, frame.playerDraws, frame.mountedFrames);
 				}
 
 				if(!TPerfLaps().m_bEnabled)

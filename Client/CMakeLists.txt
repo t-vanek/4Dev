@@ -1,5 +1,4 @@
-# CMake build of the game client. It builds the same six projects as TClient.sln
-# (TClient, Engine Lib, TChart, TCML, TComp, HwidLib). See BUILD-CMAKE.md.
+# x64 SDL3 + bgfx game client. See BUILD-CMAKE.md.
 
 cmake_minimum_required(VERSION 3.25)
 project(TClient LANGUAGES C CXX)
@@ -27,13 +26,6 @@ set(BGFX_CONFIG_MULTITHREADED OFF CACHE BOOL "" FORCE)
 add_subdirectory("${TCLIENT_LIB_3RD}/bgfx.cmake" bgfx EXCLUDE_FROM_ALL)
 # Each text string of the engine is its own texture: a busy town goes past bgfx's 4096.
 target_compile_definitions(bgfx PRIVATE BGFX_CONFIG_MAX_TEXTURES=16384)
-# bimg's ASTC encoder uses _mm_popcnt_u64 when clang defines __POPCNT__; it does not exist in
-# 32-bit code.
-target_compile_definitions(bimg PRIVATE ASTCENC_POPCNT=0)
-# renderer_webgpu.cpp narrows 64-bit sizes to size_t, an error for clang in 32-bit code.
-if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    target_compile_options(bgfx PRIVATE -Wno-c++11-narrowing)
-endif()
 
 # SDL3 for the window, its events and the text input (Lib/3rdParty/SDL3/VERSION.txt). A static
 # library with only the subsystems the client uses: audio is miniaudio, rendering is bgfx.
@@ -47,11 +39,6 @@ foreach(_SDL_SUB AUDIO GPU RENDER CAMERA JOYSTICK HAPTIC HIDAPI SENSOR DIALOG TR
     set(SDL_${_SDL_SUB} OFF CACHE BOOL "" FORCE)
 endforeach()
 add_subdirectory("${TCLIENT_LIB_3RD}/SDL3" SDL3 EXCLUDE_FROM_ALL)
-if(WIN32 AND TCLIENT_NO_D3D9)
-    # SDL's public adapter query otherwise retains a D3D9 loader even with SDL_RENDER off.
-    target_compile_definitions(SDL3-static PRIVATE TCLIENT_NO_D3D9)
-endif()
-
 add_subdirectory("${TCLIENT_LIB_OWN}/TCML/TCML" TCML)
 add_subdirectory("${TCLIENT_LIB_OWN}/Engine Lib/Engine Lib" EngineLib)
 add_subdirectory("${TCLIENT_LIB_OWN}/TComp/TComp" TComp)
@@ -60,5 +47,5 @@ add_subdirectory("${TCLIENT_LIB_OWN}/TChart/TChart" TChart)
 if(WIN32)
     add_subdirectory("${TCLIENT_LIB_OWN}/HwidLib/HwidLib" HwidLib)
 endif()
-option(TCLIENT_DEPLOY_TO_GAME "Deploy TClient.exe to Game/x64 (Windows x64) or Game (legacy)" OFF)
+option(TCLIENT_DEPLOY_TO_GAME "Deploy TClient.exe to Game/x64 (Windows) or Game (Linux)" OFF)
 add_subdirectory(TClient)

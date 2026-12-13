@@ -2,7 +2,7 @@
 
 > What every file in `Game/` is, and the **exact** TClient/Engine source symbol that loads or
 > consumes it. `Game/` is the compiled, runnable client; sources live under `Client/` (TClient,
-> MFC + DirectX 9), `Lib/Own/` (engine/UI/data libraries) and `Tools/` (launchers).
+> SDL3 + bgfx), `Lib/Own/` (engine/UI/data libraries) and `Tools/` (launchers).
 >
 > Derived by cross-referencing the running assets against the indexed source tree
 > (codebase-memory project `E-Projects-4Story-Araz-4ever`). File:line refs are from that tree.
@@ -192,15 +192,10 @@ Wiring:
 
 | File | Source / origin | Purpose |
 |---|---|---|
-| `x64/TClient.exe` | `Client/build.ps1 -Deploy` | Default Windows client, SDL3 + bgfx. Keep the 32-bit DLLs below out of this folder. |
-| `TClient.exe` | `Client/build.ps1 -Preset msvc-x86 -Deploy` | Legacy x86 client |
+| `x64/TClient.exe` | `Client/build.ps1 -Deploy` | Only Windows client, SDL3 + bgfx. Uses the system x64 GDI+ and DbgHelp libraries. |
 | `TClient.pdb` | Same build | Debug symbols; read at crash time by `CTMiniDump` |
-| `4Story.exe` | `Tools/TLauncher/` (classic MFC, `CStoryApp`/`CStoryDlg`) | Legacy launcher (patch + settings + Play) |
 | `TLauncher.Wpf.exe` | `Tools/TLauncher.Wpf/` + `Tools/TLauncher.Core/` (WPF, net10) | **Current** launcher (newest file). Reads `config.ini` `[Launcher]`, patches, then `Patcher.Launch(exePath=x64\TClient.exe)`. See [[tlauncher-net]] |
 | `Uninstall.exe` + `Uninstall.ini` | Third-party installer — **no source in repo** | `Uninstall.ini` `[f]` = plaintext manifest of installed files under `Araz4Story PvP\` |
-| `dbghelp.dll` | Microsoft Debug Help Library (redist) | `CTMiniDump` (`Client/TClient/TMiniDump.cpp`) calls `MiniDumpWriteDump`; wired at `TClient.cpp:618` |
-| `GdiPlus.dll` | Microsoft GDI+ runtime (redist) | `GdiplusStartup` at `TClient.cpp:479`; used by `CD3DFont` text / image loading |
-| `TClient - Raccourci.lnk` | Windows shortcut (dev artifact, FR "shortcut") | Targets `Game\TClient.exe` |
 
 ---
 

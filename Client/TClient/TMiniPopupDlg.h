@@ -57,7 +57,7 @@ public:
 	BOOL IsButtonEmpty() const			{ return m_vButtons.empty(); }
 	INT GetButtonCount() const			{ return (INT)m_vButtons.size(); }
 	
-	DWORD GetButtonUserData(INT nBtnIdx) const
+	DWORD_PTR GetButtonUserData(INT nBtnIdx) const
 	{
 		return m_vButtons[nBtnIdx]->GetUserData();
 	}

@@ -20,6 +20,6 @@
 using namespace std;
 
 #include <NetCode.h>
-#include "../../Engine Lib/Engine Lib/TD3D9.h"
+#include "../../Engine Lib/Engine Lib/TD3DXMath.h"
 
 #include "TChartType.h"

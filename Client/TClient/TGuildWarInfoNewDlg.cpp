@@ -337,7 +337,7 @@ ITDetailInfoPtr CTGuildWarInfoNewDlg::GetTInfoKey(const CPoint& point)
 	{
 		if (m_pList && (DWORD_PTR)(m_pList) != (DWORD_PTR)(-1))
 		{
-			DWORD dwParam = 0;
+			DWORD_PTR dwParam = 0;
 
 			if (pHITITEM != NULL)
 				dwParam = pHITITEM->m_param;
@@ -369,7 +369,7 @@ ITDetailInfoPtr CTGuildWarInfoNewDlg::GetTInfoKey(const CPoint& point)
 	{
 		if (m_pList2 && (DWORD_PTR)(m_pList2) != (DWORD_PTR)(-1))
 		{
-			DWORD dwParam = 0;
+			DWORD_PTR dwParam = 0;
 
 			if (pHITITEM2 != NULL)
 				dwParam = pHITITEM2->m_param;
@@ -421,7 +421,7 @@ ITDetailInfoPtr CTGuildWarInfoNewDlg::GetTInfoKey(const CPoint& point)
 	{
 		if (m_pList3 && (DWORD_PTR)(m_pList3) != (DWORD_PTR)(-1))
 		{
-			DWORD dwParam = 0;
+			DWORD_PTR dwParam = 0;
 			if (pHITITEM3 != NULL)
 				dwParam = pHITITEM3->m_param;
 			else

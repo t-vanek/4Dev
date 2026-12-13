@@ -6890,7 +6890,9 @@ void CTClientWnd::ProcLoadCMD( CTClientApp *pTAPP,
 
 void CTClientWnd::OnChangeResolutionCmdBtnDown(CTMiniPopupDlg* pPopupDlg, CTMiniPopupDlg::CTButtonMP* pButton)
 {
-	DWORD dwIndex = pButton->GetUserData();
+	const DWORD_PTR dwIndex = pButton->GetUserData();
+	if( dwIndex >= m_vResolutionModes.size() )
+		return;
 
 	INT nWidth = m_vResolutionModes[ dwIndex ].m_nWidth;
 	INT nHeight = m_vResolutionModes[ dwIndex ].m_nHeight;

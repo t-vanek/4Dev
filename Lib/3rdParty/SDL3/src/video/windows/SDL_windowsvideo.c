@@ -700,114 +700,12 @@ void WIN_VideoQuit(SDL_VideoDevice *_this)
 
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
 // 4Dev: keep the SDL ABI, but omit the legacy adapter probe in bgfx-only builds.
-#ifdef TCLIENT_NO_D3D9
 int SDL_GetDirect3D9AdapterIndex(SDL_DisplayID displayID)
 {
     (void)displayID;
     SDL_Unsupported();
     return -1;
 }
-#else
-#define D3D_DEBUG_INFO
-#include <d3d9.h>
-
-#ifdef D3D_DEBUG_INFO
-#ifndef D3D_SDK_VERSION
-#define D3D_SDK_VERSION (32 | 0x80000000)
-#endif
-#ifndef D3D9b_SDK_VERSION
-#define D3D9b_SDK_VERSION (31 | 0x80000000)
-#endif
-#else //
-#ifndef D3D_SDK_VERSION
-#define D3D_SDK_VERSION 32
-#endif
-#ifndef D3D9b_SDK_VERSION
-#define D3D9b_SDK_VERSION 31
-#endif
-#endif
-
-bool D3D_LoadDLL(void **pD3DDLL, IDirect3D9 **pDirect3D9Interface)
-{
-    *pD3DDLL = SDL_LoadObject("D3D9.DLL");
-    if (*pD3DDLL) {
-        /* *INDENT-OFF* */ // clang-format off
-        typedef IDirect3D9 *(WINAPI *pfnDirect3DCreate9)(UINT SDKVersion);
-        typedef HRESULT (WINAPI *pfnDirect3DCreate9Ex)(UINT SDKVersion, IDirect3D9Ex **ppD3D);
-        /* *INDENT-ON* */ // clang-format on
-        pfnDirect3DCreate9 pDirect3DCreate9;
-
-        if (SDL_GetHintBoolean(SDL_HINT_WINDOWS_USE_D3D9EX, false)) {
-            pfnDirect3DCreate9Ex pDirect3DCreate9Ex;
-
-            pDirect3DCreate9Ex = (pfnDirect3DCreate9Ex)SDL_LoadFunction(*pD3DDLL, "Direct3DCreate9Ex");
-            if (pDirect3DCreate9Ex) {
-                IDirect3D9Ex *pDirect3D9ExInterface;
-                HRESULT hr = pDirect3DCreate9Ex(D3D_SDK_VERSION, &pDirect3D9ExInterface);
-                if (SUCCEEDED(hr)) {
-                    const GUID IDirect3D9_GUID = { 0x81bdcbca, 0x64d4, 0x426d, { 0xae, 0x8d, 0xad, 0x1, 0x47, 0xf4, 0x27, 0x5c } };
-                    hr = IDirect3D9Ex_QueryInterface(pDirect3D9ExInterface, &IDirect3D9_GUID, (void **)pDirect3D9Interface);
-                    IDirect3D9Ex_Release(pDirect3D9ExInterface);
-                    if (SUCCEEDED(hr)) {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        pDirect3DCreate9 = (pfnDirect3DCreate9)SDL_LoadFunction(*pD3DDLL, "Direct3DCreate9");
-        if (pDirect3DCreate9) {
-            *pDirect3D9Interface = pDirect3DCreate9(D3D_SDK_VERSION);
-            if (*pDirect3D9Interface) {
-                return true;
-            }
-        }
-
-        SDL_UnloadObject(*pD3DDLL);
-        *pD3DDLL = NULL;
-    }
-    *pDirect3D9Interface = NULL;
-    return false;
-}
-
-int SDL_GetDirect3D9AdapterIndex(SDL_DisplayID displayID)
-{
-    void *pD3DDLL;
-    IDirect3D9 *pD3D;
-    if (!D3D_LoadDLL(&pD3DDLL, &pD3D)) {
-        SDL_SetError("Unable to create Direct3D interface");
-        return -1;
-    } else {
-        SDL_DisplayData *pData = SDL_GetDisplayDriverData(displayID);
-        int adapterIndex = D3DADAPTER_DEFAULT;
-
-        if (!pData) {
-            SDL_SetError("Invalid display index");
-            adapterIndex = -1; // make sure we return something invalid
-        } else {
-            char *displayName = WIN_StringToUTF8W(pData->DeviceName);
-            unsigned int count = IDirect3D9_GetAdapterCount(pD3D);
-            unsigned int i;
-            for (i = 0; i < count; i++) {
-                D3DADAPTER_IDENTIFIER9 id;
-                IDirect3D9_GetAdapterIdentifier(pD3D, i, 0, &id);
-
-                if (SDL_strcmp(id.DeviceName, displayName) == 0) {
-                    adapterIndex = i;
-                    break;
-                }
-            }
-            SDL_free(displayName);
-        }
-
-        // free up the D3D stuff we inited
-        IDirect3D9_Release(pD3D);
-        SDL_UnloadObject(pD3DDLL);
-
-        return adapterIndex;
-    }
-}
-#endif // TCLIENT_NO_D3D9
 #endif // !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
 
 bool SDL_GetDXGIOutputInfo(SDL_DisplayID displayID, int *adapterIndex, int *outputIndex)

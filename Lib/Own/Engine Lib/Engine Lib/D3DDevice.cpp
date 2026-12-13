@@ -5,10 +5,6 @@
 #include "stdafx.h"
 #include "D3DSphere.h"
 
-// Compiled vs_3_0 GPU-skinning vertex shader (reads the bone palette from a float
-// texture via vertex-texture-fetch). Ported from 4retro: const BYTE g_wmesh_skinned_vertex[].
-#include "wmesh_skinned_vertex.h"
-
 // The render layer's current device (TRenderDevice.h), whichever backend made it.
 CTRenderDevice *CTRenderDevice::m_pCURRENT = NULL;
 
@@ -56,22 +52,12 @@ CD3DDevice::CD3DDevice()
 	{
 		m_pVertexShader[i] = NULL;
 		m_pDECL[i] = NULL;
-
-		m_dwVertexShader[i] = 0;
 	}
 
 	for(auto i=0; i<PS_COUNT; i++)
 	{
 		m_pPixelShader[i] = NULL;
-		m_dwPixelShader[i] = 0;
 	}
-	m_strResourceType.Empty();
-
-	m_pSkinnedVS = NULL;
-	m_pSkinnedDECL = NULL;
-	for( int i=0; i<BONES_RING; i++) m_pBonesTexture[i] = NULL;
-	m_dwBonesIndex = 0;
-	m_bGPUSkinReady = FALSE;
 
 	m_pGRAYTEX = NULL;
 	m_pGLOWTEX = NULL;
@@ -85,7 +71,7 @@ CD3DDevice::CD3DDevice()
 	m_pBACKVB = NULL;
 	m_pZBUF = NULL;
 
-	m_bEnableSHADER = TRUE;
+	m_bEnableSHADER = FALSE;
 	m_bRESET = FALSE;
 
 	m_pEraserVB = NULL;
@@ -93,9 +79,6 @@ CD3DDevice::CD3DDevice()
 
 	m_pMainWnd = NULL;
 	m_pDevice = NULL;
-#ifndef TCLIENT_NO_D3D9
-	m_pD3D = NULL;
-#endif
 
 	m_lVIDEOMEM = 0;
 	m_lSYSMEM = 0;
@@ -122,7 +105,6 @@ BYTE CD3DDevice::GetResetFlag()
 
 BOOL CD3DDevice::GetDesktopMode( D3DDISPLAYMODE *pMODE)
 {
-#ifdef TCLIENT_NO_D3D9
 	CSize vSCREEN = CTWindow::GetScreenSize();
 
 	if( !vSCREEN.cx || !vSCREEN.cy )
@@ -134,16 +116,12 @@ BOOL CD3DDevice::GetDesktopMode( D3DDISPLAYMODE *pMODE)
 	pMODE->Format = D3DFMT_X8R8G8B8;
 
 	return TRUE;
-#else
-	return m_pD3D && SUCCEEDED(m_pD3D->GetAdapterDisplayMode( D3DADAPTER_DEFAULT, pMODE)) ? TRUE : FALSE;
-#endif
 }
 
 void CD3DDevice::GetDisplayModes( D3DFORMAT nFormat, std::vector<D3DDISPLAYMODE>& vMODES)
 {
 	vMODES.clear();
 
-#ifdef TCLIENT_NO_D3D9
 	std::vector<CSize> vSIZE;
 	CTWindow::GetDisplayModes(vSIZE);
 
@@ -152,32 +130,9 @@ void CD3DDevice::GetDisplayModes( D3DFORMAT nFormat, std::vector<D3DDISPLAYMODE>
 		D3DDISPLAYMODE vMODE = { UINT(vSIZE[i].cx), UINT(vSIZE[i].cy), 0, nFormat };
 		vMODES.push_back(vMODE);
 	}
-#else
-	UINT nCount = m_pD3D->GetAdapterModeCount( D3DADAPTER_DEFAULT, nFormat);
-
-	for( UINT i=0; i<nCount; i++)
-	{
-		D3DDISPLAYMODE vMODE;
-
-		if(SUCCEEDED(m_pD3D->EnumAdapterModes( D3DADAPTER_DEFAULT, nFormat, i, &vMODE)))
-			vMODES.push_back(vMODE);
-	}
-#endif
 }
 
-void CD3DDevice::ReleaseD3D9()
-{
-#ifndef TCLIENT_NO_D3D9
-	if(m_pD3D)
-	{
-		m_pD3D->Release();
-		m_pD3D = NULL;
-	}
-#endif
-}
-
-#ifdef TCLIENT_NO_D3D9
-// The caps the engine reads, as a current Direct3D 9 card reports them (bgfx draws on such cards).
+// Capabilities exposed to the engine by the bgfx render layer.
 void CD3DDevice::GetDefaultCaps( D3DCAPS9 *pCaps)
 {
 	ZeroMemory( pCaps, sizeof(D3DCAPS9));
@@ -193,58 +148,6 @@ void CD3DDevice::GetDefaultCaps( D3DCAPS9 *pCaps)
 	pCaps->MaxVertexIndex = 0x00FFFFFF;
 	pCaps->VertexShaderVersion = 0xFFFE0300;
 	pCaps->PixelShaderVersion = 0xFFFF0300;
-}
-#endif
-
-D3DFORMAT CD3DDevice::GetBestZFormat( UINT nAdapter,
-									  D3DDEVTYPE nType,
-									  D3DFORMAT nFormat)
-{
-#ifdef TCLIENT_NO_D3D9
-	return D3DFMT_D24S8;
-#else
-	if( SUCCEEDED(m_pD3D->CheckDeviceFormat(
-		nAdapter, nType, nFormat,
-		D3DUSAGE_DEPTHSTENCIL,
-		D3DRTYPE_SURFACE,
-		D3DFMT_D32)) &&
-		SUCCEEDED(m_pD3D->CheckDepthStencilMatch(
-		nAdapter, nType, nFormat,
-		nFormat, D3DFMT_D32)))
-		return D3DFMT_D32;
-
-	if( SUCCEEDED(m_pD3D->CheckDeviceFormat(
-		nAdapter, nType, nFormat,
-		D3DUSAGE_DEPTHSTENCIL,
-		D3DRTYPE_SURFACE,
-		D3DFMT_D24X4S4)) &&
-		SUCCEEDED(m_pD3D->CheckDepthStencilMatch(
-		nAdapter, nType, nFormat,
-		nFormat, D3DFMT_D24X4S4)))
-		return D3DFMT_D24X4S4;
-
-	if( SUCCEEDED(m_pD3D->CheckDeviceFormat(
-		nAdapter, nType, nFormat,
-		D3DUSAGE_DEPTHSTENCIL,
-		D3DRTYPE_SURFACE,
-		D3DFMT_D24S8)) &&
-		SUCCEEDED(m_pD3D->CheckDepthStencilMatch(
-		nAdapter, nType, nFormat,
-		nFormat, D3DFMT_D24S8)))
-		return D3DFMT_D24S8;
-
-	if( SUCCEEDED(m_pD3D->CheckDeviceFormat(
-		nAdapter, nType, nFormat,
-		D3DUSAGE_DEPTHSTENCIL,
-		D3DRTYPE_SURFACE,
-		D3DFMT_D24X8)) &&
-		SUCCEEDED(m_pD3D->CheckDepthStencilMatch(
-		nAdapter, nType, nFormat,
-		nFormat, D3DFMT_D24X8)))
-		return D3DFMT_D24X8;
-
-	return D3DFMT_D16;
-#endif
 }
 
 void CD3DDevice::InitBACK( D3DDISPLAYMODE *pMODE)
@@ -411,23 +314,10 @@ BOOL CD3DDevice::InitDevices( CTWindow *pWnd)
 	if( !pWnd || !TSAFE_HWND(pWnd) )
 		return FALSE;
 
-#ifdef TCLIENT_NO_D3D9
-	// No Direct3D 9: bgfx draws.
-	m_option.m_bBGFX = TRUE;
-#else
-	m_pD3D = Direct3DCreate9(D3D_SDK_VERSION);
-	if(!m_pD3D)
-		return FALSE;
-#endif
-
 	D3DDISPLAYMODE d3ddm;
-	HRESULT hr = D3D_OK;
 
 	if(!GetDesktopMode(&d3ddm))
-	{
-		ReleaseD3D9();
 		return FALSE;
-	}
 
 	if(!m_option.m_bWindowedMode)
 		d3ddm.Format = D3DFMT_X8R8G8B8;
@@ -478,99 +368,20 @@ BOOL CD3DDevice::InitDevices( CTWindow *pWnd)
 	if(!m_vPRESENT.Windowed)
 		m_vPRESENT.FullScreen_RefreshRateInHz = d3ddm.RefreshRate;
 
-	m_vPRESENT.AutoDepthStencilFormat = GetBestZFormat(
-		D3DADAPTER_DEFAULT,
-		D3DDEVTYPE_HAL,
-		d3ddm.Format);
+	m_vPRESENT.AutoDepthStencilFormat = D3DFMT_D24S8;
 
 	m_vPRESENT.EnableAutoDepthStencil = TRUE;
-	m_bEnableSHADER = TRUE;
-
-	D3DDEVTYPE devType = D3DDEVTYPE_HAL;
-	UINT iAdapter = D3DADAPTER_DEFAULT;
-
-#if defined(USE_NVPERFHUD) && !defined(TCLIENT_NO_D3D9)
-	for( UINT iAdt=0; iAdt<m_pD3D->GetAdapterCount(); ++iAdt)
-	{
-		D3DADAPTER_IDENTIFIER9 adapterIdentifier;
-		m_pD3D->GetAdapterIdentifier( iAdt, 0, &adapterIdentifier );
-		if( strstr(adapterIdentifier.Description,"PerfHUD") != 0 )
-		{
-			iAdapter = iAdt;
-			devType = D3DDEVTYPE_REF;
-
-			break;
-		}
-	}
-#endif
-
-#ifdef TCLIENT_NO_D3D9
+	m_bEnableSHADER = FALSE;
 	GetDefaultCaps(&m_vCAPS);
-#else
-	hr = m_pD3D->GetDeviceCaps(
-		iAdapter,
-		devType,
-		&m_vCAPS);
-
-	if(FAILED(hr))
-	{
-		ReleaseD3D9();
-		return FALSE;
-	}
-#endif
 
 	if (m_vCAPS.Caps3 & D3DCAPS3_ALPHA_FULLSCREEN_FLIP_OR_DISCARD && m_vCAPS.DevCaps & D3DDEVCAPS_EXECUTEVIDEOMEMORY)
 		m_vPRESENT.SwapEffect = D3DSWAPEFFECT_DISCARD;
 
-	DWORD dwBehavior =  m_option.m_dwBehavior;
-
-	dwBehavior &= ~D3DCREATE_HARDWARE_VERTEXPROCESSING;
-	dwBehavior &= ~D3DCREATE_SOFTWARE_VERTEXPROCESSING;
-	dwBehavior &= ~D3DCREATE_MIXED_VERTEXPROCESSING;
-
-	if( m_vCAPS.DevCaps & D3DDEVCAPS_HWTRANSFORMANDLIGHT )
-		dwBehavior |= D3DCREATE_MIXED_VERTEXPROCESSING;
-	else
-		dwBehavior |= D3DCREATE_SOFTWARE_VERTEXPROCESSING;
-
-#if defined(_DEBUG) || defined(TEST_MODE)
-	dwBehavior = D3DCREATE_HARDWARE_VERTEXPROCESSING;
-#endif
-
-#ifndef TCLIENT_BGFX
-	m_option.m_bBGFX = FALSE;
-#endif
-
-	if(m_option.m_bBGFX)
-	{
-		// bgfx draws with the fixed-function emulation of the render layer: the
-		// engine's D3D9 shaders stay off. Direct3D 9, when there, still lists the display modes.
-		m_option.m_bUseSHADER = FALSE;
-		m_pDevice = CreateRenderDeviceBGFX( TSAFE_HWND(pWnd), &m_vPRESENT, &m_vCAPS);
-		hr = m_pDevice ? D3D_OK : E_FAIL;
-	}
-#ifndef TCLIENT_NO_D3D9
-	else
-	{
-		LPDIRECT3DDEVICE9 pD3D9 = NULL;
-		hr = m_pD3D->CreateDevice(
-			iAdapter,
-			devType,
-			TSAFE_HWND(pWnd),
-			dwBehavior,
-			&m_vPRESENT,
-			&pD3D9);
-
-		if(SUCCEEDED(hr))
-			m_pDevice = CreateRenderDeviceD3D9(pD3D9);
-	}
-#endif
-
-	if(FAILED(hr))
-	{
-		ReleaseD3D9();
+	m_option.m_bUseSHADER = FALSE;
+	m_pDevice = CreateRenderDeviceBGFX( TSAFE_HWND(pWnd), &m_vPRESENT, &m_vCAPS);
+	if(!m_pDevice)
 		return FALSE;
-	}
+
 	InitCAPS();
 	InitAnisoCaps();
 	ApplyGammaRamp();
@@ -619,141 +430,6 @@ BOOL CD3DDevice::InitDevices( CTWindow *pWnd)
 		m_pDevice->CreateVertexDeclaration(
 			pDECL[i],
 			&m_pDECL[i]);
-	}
-
-#ifndef TCLIENT_NO_D3D9
-	if(m_option.m_bUseSHADER)
-	{
-		for(auto i=0; i<VS_COUNT; i++)
-			if(m_dwVertexShader[i])
-			{
-				HRSRC hResInfo = FindResource( NULL, MAKEINTRESOURCE(m_dwVertexShader[i]), LPCSTR(m_strResourceType));
-				HGLOBAL hGlobal = LoadResource( NULL, hResInfo);
-
-				LPD3DXBUFFER pCode = NULL;
-
-				hr = D3DXAssembleShader(
-					(LPCSTR) LockResource(hGlobal),
-					SizeofResource( NULL, hResInfo),
-					NULL,
-					NULL, 0,
-					&pCode,
-					NULL);
-
-				if(SUCCEEDED(hr))
-				{
-					hr = m_pDevice->CreateVertexShader(
-						(LPDWORD) pCode->GetBufferPointer(),
-						&m_pVertexShader[i]);
-
-					if(FAILED(hr))
-					{
-						m_pVertexShader[i] = NULL;
-						m_bEnableSHADER = FALSE;
-					}
-				}
-				else
-					m_bEnableSHADER = FALSE;
-
-				if(pCode)
-					pCode->Release();
-			}
-
-		for( int i=0; i<PS_COUNT; i++)
-			if(m_dwPixelShader[i])
-			{
-				HRSRC hResInfo = FindResource( NULL, MAKEINTRESOURCE(m_dwPixelShader[i]), LPCSTR(m_strResourceType));
-				HGLOBAL hGlobal = LoadResource( NULL, hResInfo);
-
-				LPD3DXBUFFER pCode = NULL;
-
-				hr = D3DXAssembleShader(
-					(LPCSTR) LockResource(hGlobal),
-					SizeofResource( NULL, hResInfo),
-					NULL,
-					NULL, 0,
-					&pCode,
-					NULL);
-
-				if(SUCCEEDED(hr))
-				{
-					hr = m_pDevice->CreatePixelShader(
-						(LPDWORD) pCode->GetBufferPointer(),
-						&m_pPixelShader[i]);
-
-					if(FAILED(hr))
-					{
-						m_pPixelShader[i] = NULL;
-						m_bEnableSHADER = FALSE;
-					}
-				}
-				else
-					m_bEnableSHADER = FALSE;
-
-				if(pCode)
-					pCode->Release();
-			}
-	}
-	else
-#endif
-		m_bEnableSHADER = FALSE;
-
-	if(!m_bEnableSHADER)
-	{
-		for(auto i=0; i<VS_COUNT; i++)
-			if(m_pVertexShader[i])
-			{
-				m_pVertexShader[i]->Release();
-				m_pVertexShader[i] = NULL;
-			}
-
-		for(auto i=0; i<PS_COUNT; i++)
-			if(m_pPixelShader[i])
-			{
-				m_pPixelShader[i]->Release();
-				m_pPixelShader[i] = NULL;
-			}
-	}
-
-	// ----- GPU skinning resources: bones texture + skinned vertex shader + UBYTE4 decl -----
-	// (Vertex declaration is byte-identical to the WMESHVERTEX FVF; blend indices read as
-	//  raw UBYTE4 to match the shader. Pairs with the fixed-function pixel pipeline.)
-	m_bGPUSkinReady = FALSE;
-	m_pSkinnedVS = NULL;
-	m_pSkinnedDECL = NULL;
-	m_dwBonesIndex = 0;
-	for( int i=0; i<BONES_RING; i++) m_pBonesTexture[i] = NULL;
-	{
-		D3DVERTEXELEMENT9 vSKINDECL[] = {
-			{ 0,  0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
-			{ 0, 12, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDWEIGHT, 0},
-			{ 0, 24, D3DDECLTYPE_UBYTE4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDINDICES, 0},
-			{ 0, 28, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0},
-			{ 0, 40, D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0},
-			D3DDECL_END()};
-
-		HRESULT hrVS  = m_pDevice->CreateVertexShader((const DWORD*) g_wmesh_skinned_vertex, &m_pSkinnedVS);
-		HRESULT hrDCL = m_pDevice->CreateVertexDeclaration(vSKINDECL, &m_pSkinnedDECL);
-
-		BOOL bTEX = TRUE;
-		for( int i=0; i<BONES_RING; i++)
-			if( FAILED(m_pDevice->CreateTexture(256 * 4, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED, &m_pBonesTexture[i], NULL)) || !m_pBonesTexture[i] )
-				bTEX = FALSE;
-
-		// Hardware vertex-texture-fetch of a float4 texture must be supported (Direct3D 9 only).
-#ifdef TCLIENT_NO_D3D9
-		HRESULT hrCAP = E_FAIL;
-#else
-		D3DDISPLAYMODE dmCAP;
-		HRESULT hrCAP = m_pD3D->GetAdapterDisplayMode(D3DADAPTER_DEFAULT, &dmCAP);
-
-		if(SUCCEEDED(hrCAP))
-			hrCAP = m_pD3D->CheckDeviceFormat(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, dmCAP.Format,
-				D3DUSAGE_QUERY_VERTEXTEXTURE, D3DRTYPE_TEXTURE, D3DFMT_A32B32G32R32F);
-#endif
-
-		m_bGPUSkinReady = (SUCCEEDED(hrVS) && SUCCEEDED(hrDCL) && bTEX && SUCCEEDED(hrCAP) &&
-			m_pSkinnedVS && m_pSkinnedDECL) ? TRUE : FALSE;
 	}
 
 	m_pMainWnd = pWnd;
@@ -812,10 +488,7 @@ BOOL CD3DDevice::Reset()
 		m_vPRESENT.FullScreen_RefreshRateInHz = d3ddm.RefreshRate;
 
 
-	m_vPRESENT.AutoDepthStencilFormat = GetBestZFormat(
-		D3DADAPTER_DEFAULT,
-		D3DDEVTYPE_HAL,
-		d3ddm.Format);
+	m_vPRESENT.AutoDepthStencilFormat = D3DFMT_D24S8;
 
 	m_vPRESENT.EnableAutoDepthStencil = TRUE;
 	ReleaseBACK();
@@ -873,19 +546,11 @@ void CD3DDevice::ReleaseDevice()
 			m_pPixelShader[i] = NULL;
 		}
 
-	m_bGPUSkinReady = FALSE;
-	if(m_pSkinnedVS)     { m_pSkinnedVS->Release();     m_pSkinnedVS = NULL; }
-	if(m_pSkinnedDECL)   { m_pSkinnedDECL->Release();   m_pSkinnedDECL = NULL; }
-	for( int i=0; i<BONES_RING; i++)
-		if(m_pBonesTexture[i]) { m_pBonesTexture[i]->Release(); m_pBonesTexture[i] = NULL; }
-
 	if(m_pDevice)
 	{
 		m_pDevice->Release();
 		m_pDevice = NULL;
 	}
-
-	ReleaseD3D9();
 
 	ZeroMemory( m_vConstantVS, VC_COUNT * sizeof(WORD));
 	ZeroMemory( m_vConstantPS, PC_COUNT * sizeof(WORD));

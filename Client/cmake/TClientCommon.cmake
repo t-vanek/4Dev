@@ -1,20 +1,26 @@
-# Settings shared by every client target. On Windows they mirror the Release|Win32 configuration
-# of the .vcxproj files (MBCS, /MT, CP949 execution charset), so the CMake build produces the same
-# code as the MSBuild one. On Linux the client builds with clang and libc++, bgfx only, and takes
-# the Windows declarations it still uses from the engine's compat headers (Engine Lib/Linux).
-
+# Shared settings for the x64 client on Windows and Linux.
 set(TCLIENT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
 cmake_path(NORMAL_PATH TCLIENT_ROOT)
 
 set(TCLIENT_LIB_OWN "${TCLIENT_ROOT}/Lib/Own")
 set(TCLIENT_LIB_3RD "${TCLIENT_ROOT}/Lib/3rdParty")
-set(TCLIENT_DXSDK "${TCLIENT_LIB_3RD}/DirectX9 (June 2010)")
 
-# x86 or x64: the folder of the prebuilt libraries (DirectX SDK, zlib).
-if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-    set(TCLIENT_ARCH x64)
-else()
-    set(TCLIENT_ARCH x86)
+# Validate the actual compiler target even when presets are bypassed.
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "TClient requires an x64 target (64-bit pointers).")
+endif()
+include(CheckCXXSourceCompiles)
+check_cxx_source_compiles("
+#if !defined(_M_X64) && !defined(__x86_64__)
+#error Expected x64
+#endif
+static_assert(sizeof(void*) == 8, \"Expected 64-bit pointers\");
+int main() { return 0; }" TCLIENT_TARGET_X64)
+if(NOT TCLIENT_TARGET_X64)
+    message(FATAL_ERROR "TClient requires an x64 compiler target.")
+endif()
+if(DEFINED TCLIENT_NO_D3D9 AND NOT TCLIENT_NO_D3D9)
+    message(FATAL_ERROR "Direct3D 9 has been removed. Use a fresh x64 preset.")
 endif()
 
 # No MFC: TAfx.h (Engine Lib) gives its core classes, on top of ATL's CString/CRect/CTime.
@@ -22,23 +28,8 @@ endif()
 add_library(tclient_options INTERFACE)
 target_compile_definitions(tclient_options INTERFACE _MBCS TCLIENT_NO_MFC)
 
-# bgfx only, without Direct3D 9 and the DirectX SDK: the engine takes the D3D9 types from its own
-# TD3D9Types.h. Always so on Linux.
-option(TCLIENT_NO_D3D9 "Build without Direct3D 9 and the DirectX SDK (bgfx renderer only)" OFF)
-if(NOT WIN32)
-    set(TCLIENT_NO_D3D9 ON CACHE BOOL "" FORCE)
-endif()
-if(TCLIENT_NO_D3D9)
-    target_compile_definitions(tclient_options INTERFACE TCLIENT_NO_D3D9)
-    set(_tclient_dxsdk_include "")
-else()
-    set(_tclient_dxsdk_include "${TCLIENT_DXSDK}/Include")
-endif()
-
-add_library(tclient_dxsdk INTERFACE)
-
 if(WIN32)
-    # The Windows defines the .vcxproj files state, and their /GS-.
+    # Windows platform defines and compiler settings.
     set(TCLIENT_WIN32_DEFS WIN32 _WINDOWS)
     set(TCLIENT_NO_GS /GS-)
 
@@ -53,7 +44,7 @@ if(WIN32)
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "ProgramDatabase")
 
     # Replace the CMake defaults: no implicit WIN32/_WINDOWS/NDEBUG, every target states its own
-    # defines like the .vcxproj does.
+    # defines.
     set(CMAKE_CXX_FLAGS "/EHsc")
     set(CMAKE_C_FLAGS "")
     set(CMAKE_CXX_FLAGS_RELEASE "/O2")
@@ -92,20 +83,6 @@ if(WIN32)
         target_compile_options(tclient_options INTERFACE /MP)
     endif()
 
-    # Old DirectX SDK headers (d3dx9, dsound, ...). They must come AFTER the Windows SDK headers,
-    # whose newer dxgi/d3d headers they would otherwise shadow (MSBuild: IncludePath=$(IncludePath);DX).
-    if(NOT TCLIENT_NO_D3D9)
-        target_link_directories(tclient_dxsdk INTERFACE "${TCLIENT_DXSDK}/Lib/${TCLIENT_ARCH}")
-    endif()
-    if(CMAKE_GENERATOR MATCHES "Visual Studio")
-        set(CMAKE_VS_SDK_INCLUDE_DIRECTORIES "$(VC_IncludePath);$(WindowsSDK_IncludePath);${_tclient_dxsdk_include}")
-    else()
-        # Command-line /I paths are searched before the INCLUDE variable of the developer shell,
-        # so repeat the shell's directories first, then the DirectX SDK.
-        set(_tclient_env_include "$ENV{INCLUDE}")
-        list(FILTER _tclient_env_include EXCLUDE REGEX "^$")
-        target_include_directories(tclient_dxsdk SYSTEM INTERFACE ${_tclient_env_include} ${_tclient_dxsdk_include})
-    endif()
 else()
     set(TCLIENT_WIN32_DEFS "")
     set(TCLIENT_NO_GS "")

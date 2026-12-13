@@ -841,7 +841,7 @@ public:
 	BYTE m_bLevel;
 	BYTE m_bInfoType;
 	CString m_strText;
-	INT m_nLine;
+	DWORD_PTR m_matchKey = 0;
 
 public:
 	virtual BOOL Compare(const ITDetailInfo* pTarget);
@@ -859,7 +859,7 @@ public:
 	CTTournamentPlayerInfo(
 		CString strTitle,
 		CString strText,
-		int nLine,
+		DWORD_PTR matchKey,
 		const CRect& rc );
 
 	virtual ~CTTournamentPlayerInfo();

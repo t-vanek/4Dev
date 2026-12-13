@@ -16,7 +16,6 @@ public:
 	static void SetSocket(SOCKET sock);
 
 	static void SetHWND(HWND hWnd);
-	static void SnapMemoryDump();
 
 	static void LogPlayerInfo(CString& outResult);
 	static BOOL GetExceptionDetail(_EXCEPTION_POINTERS* pExceptionInfo, CString& outResult, CString& outFirstStack) ;
@@ -42,7 +41,6 @@ public:
 	static void SetSocket( SOCKET sock) {}
 
 	static void SetHWND( HWND hWnd) {}
-	static void SnapMemoryDump() {}
 };
 
 #define MiniDumpNormal				0

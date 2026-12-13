@@ -1,6 +1,6 @@
 # Building the client with CMake
 
-The Windows default in `Client/build.ps1` is `clang-nod3d9-x64` (Release). SDL3 handles
+The Windows default in `Client/build.ps1` is `clang-x64` (Release). SDL3 handles
 the window and input. Only bgfx renders the game. D3D11 and D3D12 remain available.
 
 ## Requirements
@@ -8,7 +8,8 @@ the window and input. Only bgfx renders the game. D3D11 and D3D12 remain availab
 Install Visual Studio with Desktop development with C++, the Windows SDK, CMake tools
 and the C++ Clang compiler including clang-cl, lld-link and llvm-readobj. Import the
 repository's `.vsconfig` in Visual Studio Installer. No June 2010 DirectX SDK is needed
-for the default build. The legacy solution and the other Windows presets remain available.
+for either Windows preset. CMake rejects 32-bit and non-x64 compiler targets.
+Use the Client folder in Visual Studio with CMake. The old Win32 solution is retired.
 
 ## Build and run from the repository root
 
@@ -20,13 +21,13 @@ cd Game
 ```
 
 The script selects the developer shell and temporarily uses UTF-8 output for Ninja.
-The default build writes to `build\clang-nod3d9-x64\bin`. The VerifyClient target
+The default build writes to `build\clang-x64\bin`. The VerifyClient target
 checks AMD64, PE32+, imports and legacy D3D9 loader strings before deployment.
 In a configured x64 developer shell, the equivalent build from `Client` is
 
 ```powershell
-cmake --preset clang-nod3d9-x64 -DTCLIENT_DEPLOY_TO_GAME=OFF
-cmake --build --preset clang-nod3d9-x64
+cmake --preset clang-x64 -DTCLIENT_DEPLOY_TO_GAME=OFF
+cmake --build --preset clang-x64
 ```
 
 The launcher reads `exe=x64\TClient.exe` under `[Launcher]` in `Game\config.ini`.
@@ -142,18 +143,15 @@ For a Windows x64 CRT invalid-parameter failure, optionally set
 64-bit little-endian executable-relative return addresses on that error. Use
 the exact build's PDB for symbolization. The CRT's failure handling is retained.
 
-## Rollback
+## Windows builds
 
-Run the retained `.\TClient.exe 127.0.0.1 4816` from `Game` or change the launcher's
-`exe` setting back to `TClient.exe`. To rebuild that legacy executable from the repository
-root, run `.\Client\build.ps1 -Preset msvc-x86 -Deploy`. This replaces the root x86
-executable and leaves the separate x64 executable in place. The older build requests elevation.
+The other supported Windows preset is `.\Client\build.ps1 -Preset msvc-x64`.
+Run `.\scripts\build-client.ps1 -Deploy` to publish the x64 client and WPF launcher.
+Publishing the launcher requires the .NET 10 SDK and running it requires the x64 .NET 10
+Desktop Runtime. Both WPF and CLI select x64/TClient.exe when the launcher setting is
+missing or still names the old root executable. Windows overrides must be native x64 images.
 
 ## clang-cl
-
-```powershell
-.\Client\build.ps1 -Preset clang-x86    # -> build\clang-x86\bin\TClient.exe (lld-link)
-```
 
 Needs the *C++ Clang Compiler for Windows* component (in `.vsconfig`). clang is the compiler of
 the Linux/macOS port, so keep this preset building. What it requires from the code:
@@ -169,7 +167,7 @@ the Linux/macOS port, so keep this preset building. What it requires from the co
 
 ## Experimental world graphics (Windows x64, D3D12)
 
-After building with -Deploy, run Client/Merit-grafiku-4.6.cmd from the
+After building with -Deploy, run Client/Merit-grafiku-4.7.cmd from the
 repository with Python 3 on PATH and the local server running. Use the classic
 argument for a comparison run. Each run writes a fresh trace and summary under
 .runtime/graphics. Wait ten seconds in the world, open and close the character
@@ -177,6 +175,13 @@ panel twice and walk the same route. Compare the first opening separately
 from subsequent openings. The panel report uses changes in draw count, skinned
 geometry and views to identify a likely opening. The exact transfer size can
 change with equipment, UI content and incremental preparation.
+
+For 4.7, turn the camera near NPCs, select a character, change equipment,
+then mount and dismount if available. Check for detached equipment, duplicate
+outlines, missing riders and unstable hair shadows. Exit normally after about
+a minute. The report counts player color passes including mounted draws,
+excluding UI and transparent depth prepasses. A missing pose can also be
+a non-character object. Counters do not verify the final pixels.
 
 Set `TCLIENT_RENDERER=D3D12` and `TCLIENT_GRAPHICS=modern` for the process only.
 Unset the second variable to use the standard renderer. Unsupported backends and
@@ -201,9 +206,6 @@ rigid props, sharp text and resize. Compare P99 and long frames as well as mean 
 
 ## Notes
 
-- For legacy presets, the old DirectX SDK include folder must come after the Windows SDK one (its dxgi headers are
-  older). `cmake/TClientCommon.cmake` handles that for both generators.
 - Do not add `/Gy-`: `/O2` implies `/Gy`, which `/OPT:REF` needs to drop unused functions
   (without it the exe grows by about 490 KB).
-- Source files are listed explicitly in each `CMakeLists.txt`. When adding a file to the
-  `.vcxproj`, add it there too.
+- Add source files to the corresponding `CMakeLists.txt`.

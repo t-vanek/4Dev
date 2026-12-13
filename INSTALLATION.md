@@ -141,7 +141,7 @@ The game client runs on **Windows** and on **Linux**. Pick your section.
    .\x64\TClient.exe 127.0.0.1 4816
    ```
 
-   The default x64 client runs with the current user’s permissions. See [build options and rollback](Client/BUILD-CMAKE.md).
+   The default x64 client runs with the current user’s permissions. See [build options](Client/BUILD-CMAKE.md).
 
 3. **Log in** with the test account: **`test`** / **`test123`** 🎉
 

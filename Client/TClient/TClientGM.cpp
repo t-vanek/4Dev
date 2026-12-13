@@ -10527,7 +10527,7 @@ int CTClientGame::OnGM_DO_SELECT_COUNTRY()
 	if( m_pSESSION &&
 		((TCONTRY_TYPE)m_dwCmdParam == TCONTRY_D || (TCONTRY_TYPE)m_dwCmdParam == TCONTRY_C) )
 	{
-		m_bFirstConnect = TRUE;
+		// Only the confirmed country change can request an entry scene.
 		m_pSESSION->SendCS_CHANGECOUNTRY_REQ(
 			IK_COUNTRY,
 			(BYTE) m_dwCmdParam,

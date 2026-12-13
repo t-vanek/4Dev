@@ -8,9 +8,7 @@
     compiler, ATL, MFC and the Windows 11 SDK (10.0.22621) that the projects
     will be pinned to.
 
-    The DirectX SDK (June 2010) is NOT installed: it is vendored in the repo at
-    'Lib\3rdParty\DirectX9 (June 2010)' and every project references it by
-    relative path, so no machine-wide DX SDK / DXSDK_DIR is needed.
+    The x64 game client uses SDL3 and bgfx with the Windows SDK.
 
     Run this FIRST. Afterwards, retarget every project to v143 manually in
     Visual Studio (Solution -> Retarget solution), then build.
@@ -55,6 +53,9 @@ $components = @(
     "Microsoft.VisualStudio.Workload.VCTools",           # Desktop C++ build tools
     "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",  # v143 compiler (x86 + x64)
     "Microsoft.VisualStudio.Component.VC.ATLMFC",         # v143 ATL + MFC
+    "Microsoft.VisualStudio.Component.VC.CMake.Project",
+    "Microsoft.VisualStudio.Component.VC.Llvm.Clang",
+    "Microsoft.VisualStudio.Component.VC.Llvm.ClangToolset",
     $SdkComponent                                         # Windows 11 SDK 10.0.22621
 )
 $addArgs = ($components | ForEach-Object { "--add $_" }) -join " "
@@ -143,30 +144,10 @@ else {
 }
 
 # ---------------------------------------------------------------------------
-# NOTE: DirectX SDK (June 2010) is intentionally NOT installed here.
-# It is vendored in the repo at 'Lib\3rdParty\DirectX9 (June 2010)' and every
-# project references it by relative path (Include + Lib\x86), so no machine-wide
-# DX SDK or DXSDK_DIR is required.
-# ---------------------------------------------------------------------------
-Write-Step "Checking vendored DirectX SDK"
-$repoRoot   = Split-Path -Parent $PSScriptRoot
-$dxVendored = Join-Path $repoRoot "Lib\3rdParty\DirectX9 (June 2010)\Include\d3dx9.h"
-if (Test-Path $dxVendored) {
-    Write-Host "    OK: using vendored copy in repo (Lib\3rdParty\DirectX9 (June 2010))."
-}
-else {
-    Write-Warning "    Vendored DirectX SDK not found at expected path; the client build will fail without it."
-}
-
-# ---------------------------------------------------------------------------
 # Done + next steps
 # ---------------------------------------------------------------------------
 Write-Host "`nInstall complete." -ForegroundColor Green
 Write-Host "`nNext steps:" -ForegroundColor White
-Write-Host "  1. Open a fresh elevated PowerShell, then start the VS Dev Shell:"
-Write-Host "       & '$devShell'"
-Write-Host "  2. Retarget every project to v143 MANUALLY in Visual Studio:"
-Write-Host "       Right-click the solution -> 'Retarget solution' -> Windows SDK 10.0.22621.0, Toolset v143."
-Write-Host "  3. Build (x86 / Release), in dependency order:"
-Write-Host "       Lib\Own\*  ->  Servers\TServer.sln  ->  Servers\TLogSvr\4SLogServer.sln"
-Write-Host "       ->  Client\TClient.sln  ->  Tools\Happy\Happy.sln"
+Write-Host "  Game client (Release x64): .\Client\build.ps1 -Deploy"
+Write-Host "  Client and WPF launcher (also requires .NET 10 SDK): .\scripts\build-client.ps1 -Deploy"
+Write-Host "  Legacy server and tool solutions use the v143 toolset and their own platform settings."

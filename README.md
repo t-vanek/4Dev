@@ -160,8 +160,8 @@ client verification. This solution does not include a .NET BoW/BR match runtime 
 
 ## Quick start
 
-The default Windows build uses SDL3 and bgfx on x64 without Direct3D 9.
-See the [build and rollback instructions](Client/BUILD-CMAKE.md) and [migration audit](Client/X64-AUDIT.md).
+The Windows client supports only x64 and uses SDL3 and bgfx without Direct3D 9.
+See the [build instructions](Client/BUILD-CMAKE.md) and [migration audit](Client/X64-AUDIT.md).
 
 ```powershell
 git lfs pull                       # fetch the big game files

@@ -1,7 +1,7 @@
 using TLauncher;
 
 // TLauncher.Net — console front-end over TLauncher.Core. Mirrors 4StoryDlg.cpp: patch handshake →
-// download/unzip → launch "TClient.exe <loginIp> <loginPort>". No skinned UI, no CTModuleProtector.
+// download/unzip → launch "x64/TClient.exe <loginIp> <loginPort>". No skinned UI, no CTModuleProtector.
 
 var opts = ArgParser.Parse(args);
 if (opts.ContainsKey("--help") || opts.ContainsKey("-h")) { PrintUsage(); return 0; }
@@ -61,8 +61,7 @@ Console.WriteLine(result.Message);
 switch (result.Status)
 {
     case LaunchStatus.NotFound: return 3;
-    case LaunchStatus.Failed:
-    case LaunchStatus.ElevationDeclined: return 4;
+    case LaunchStatus.Failed: return 4;
 }
 
 if (launchTimeout > 0 && result.Process is { } proc)
@@ -92,7 +91,7 @@ static void PrintUsage()
           --version <n>         current client version to report (default: config.ini version, else 0)
           --game-dir <path>     folder with config.ini + the client exe (default: config dir or cwd)
           --config <path>       explicit config.ini path
-          --exe <name>          client exe to launch (default: config.ini exe, else TClient.exe)
+          --exe <name>          client exe to launch (default: config.ini exe, else x64/TClient.exe on Windows or TClient elsewhere)
           --no-launch           do the patch handshake only; print the launch command, don't spawn
           --launch-timeout <s>  after spawning, wait <s>s; if still alive, kill it (test mode)
           --help                this help

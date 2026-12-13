@@ -39,6 +39,12 @@ BOOL CTachyonAnimation::LoadAnimation( LPBYTE pData)
 	case 1		:
 		{
 			m_dwNodeCount = *((LPDWORD) pData); pData += sizeof(DWORD);
+			// The byte-sized pivot count includes the object root.
+			if(m_dwNodeCount >= MAX_PIVOT)
+			{
+				m_dwNodeCount = 0;
+				return FALSE;
+			}
 			m_dwStartTick = *((LPDWORD) pData); pData += sizeof(DWORD);
 			m_dwEndTick = *((LPDWORD) pData); pData += sizeof(DWORD);
 
@@ -214,6 +220,12 @@ BOOL CTachyonAnimation::LoadAnimation( LPBYTE pData)
 	case 300	:
 		{
 			m_dwNodeCount = *((LPDWORD) pData); pData += sizeof(DWORD);
+			// The byte-sized pivot count includes the object root.
+			if(m_dwNodeCount >= MAX_PIVOT)
+			{
+				m_dwNodeCount = 0;
+				return FALSE;
+			}
 			m_dwStartTick = *((LPDWORD) pData); pData += sizeof(DWORD);
 			m_dwEndTick = *((LPDWORD) pData); pData += sizeof(DWORD);
 
@@ -321,6 +333,12 @@ BOOL CTachyonAnimation::LoadAnimation( LPBYTE pData)
 	case 301	:
 		{
 			m_dwNodeCount = *((LPDWORD) pData); pData += sizeof(DWORD);
+			// The byte-sized pivot count includes the object root.
+			if(m_dwNodeCount >= MAX_PIVOT)
+			{
+				m_dwNodeCount = 0;
+				return FALSE;
+			}
 			m_dwStartTick = *((LPDWORD) pData); pData += sizeof(DWORD);
 			m_dwEndTick = *((LPDWORD) pData); pData += sizeof(DWORD);
 
@@ -436,6 +454,13 @@ BOOL CTachyonAnimation::LoadAnimation( LPBYTE pData)
 
 	for( int i=0; i<m_dwNodeCount; i++)
 	{
+		const auto& node = m_pTREE[i];
+		if(node.m_bINDEX >= m_dwNodeCount || node.m_bParentPOS > m_dwNodeCount ||
+			node.m_bParentROT > m_dwNodeCount)
+		{
+			Release();
+			return FALSE;
+		}
 		InitPositionKey(&m_pNode[i]);
 		InitRotationKey(&m_pNode[i]);
 		InitScaleKey(&m_pNode[i]);
@@ -706,6 +731,9 @@ void CTachyonAnimation::GetFrameMatrix( LPD3DXMATRIX pResult,
 		0.0f,
 		0.0f,
 		1.0f);
+
+	if(!pResult || !IsEnable() || !m_pTREE || bRootID > m_dwNodeCount || m_dwNodeCount >= MAX_PIVOT)
+		return;
 
 	static D3DXMATRIX vRESULT[MAX_PIVOT];
 	static D3DXMATRIX vTSCALE[MAX_PIVOT];

@@ -490,7 +490,7 @@ void OnChatFlagSelect(CTMiniPopupDlg* pPopupDlg, CTMiniPopupDlg::CTButtonMP* pBu
 	if( pList )
 	{
 		DWORD dwCurFlag = pList->GetChatFlag();
-		DWORD dwBtnFlag = pButton->GetUserData();
+		DWORD dwBtnFlag = static_cast<DWORD>(pButton->GetUserData());
 		
 		if( dwCurFlag & dwBtnFlag )
 			dwCurFlag &= ~dwBtnFlag;
@@ -647,7 +647,7 @@ void CTChatFrame::UpdateChatFlagToPopup()
 		INT nBtnCnt = m_vPopup[i]->GetButtonCount();
 		for(INT j=0; j<nBtnCnt; ++j)
 		{
-			DWORD dwBtnFlag = m_vPopup[i]->GetButtonUserData(j);
+			DWORD dwBtnFlag = static_cast<DWORD>(m_vPopup[i]->GetButtonUserData(j));
 			m_vPopup[i]->SelectButton(j, m_vListArray[nListIdx]->CheckChatFlag(dwBtnFlag));
 		}
 		break;
@@ -3146,7 +3146,7 @@ void OnChatFlagSelect(CTMiniPopupDlg* pPopupDlg, CTMiniPopupDlg::CTButtonMP* pBu
 	if( pList )
 	{
 		DWORD dwCurFlag = pList->GetChatFlag();
-		DWORD dwBtnFlag = pButton->GetUserData();
+		DWORD dwBtnFlag = static_cast<DWORD>(pButton->GetUserData());
 		
 		if( dwCurFlag & dwBtnFlag )
 			dwCurFlag &= ~dwBtnFlag;
@@ -3291,7 +3291,7 @@ void CTChatFrame::UpdateChatFlagToPopup()
 		INT nBtnCnt = m_vPopup[i]->GetButtonCount();
 		for(INT j=0; j<nBtnCnt; ++j)
 		{
-			DWORD dwBtnFlag = m_vPopup[i]->GetButtonUserData(j);
+			DWORD dwBtnFlag = static_cast<DWORD>(m_vPopup[i]->GetButtonUserData(j));
 			m_vPopup[i]->SelectButton(j, m_vLists[nListIdx]->CheckChatFlag(dwBtnFlag));
 		}
 		break;

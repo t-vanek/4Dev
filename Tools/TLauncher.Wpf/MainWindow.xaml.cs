@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        // The launcher normally sits in the game folder next to config.ini + TClient.exe.
+        // The launcher normally sits in the game folder next to config.ini + x64/TClient.exe.
         string dir = File.Exists(Path.Combine(AppContext.BaseDirectory, "config.ini"))
             ? AppContext.BaseDirectory
             : Directory.GetCurrentDirectory();
@@ -94,7 +94,7 @@ public partial class MainWindow : Window
             var r = Patcher.Launch(exePath, _settings.GameDir, m.LoginIp, m.LoginPort);
             Log(r.Message);
 
-            if (r.Status is LaunchStatus.Started or LaunchStatus.StartedElevated)
+            if (r.Status == LaunchStatus.Started)
             {
                 Status("Client launched.");
                 await Task.Delay(600);

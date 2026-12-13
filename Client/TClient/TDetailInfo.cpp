@@ -2660,12 +2660,12 @@ m_bInfoType(0)
 CTTournamentPlayerInfo::CTTournamentPlayerInfo(
 	CString strTitle,
 	CString strText,
-	INT nLine,
+	DWORD_PTR matchKey,
 	const CRect& rc )
 : ITDetailInfo( TDETINFO_TYPE_TOURNAMENT_PLAYER, 0, 0, rc ),
 m_strName(strTitle),
 m_strText(strText),
-m_nLine(nLine),
+m_matchKey(matchKey),
 m_bInfoType(1)
 {
 }
@@ -2680,6 +2680,8 @@ BOOL CTTournamentPlayerInfo::Compare(const ITDetailInfo* pTarget)
 		return FALSE;
 
 	const CTTournamentPlayerInfo* pTargetInfo = static_cast<const CTTournamentPlayerInfo*>(pTarget);
+	if( pTargetInfo->m_bInfoType != m_bInfoType )
+		return FALSE;
 
 	if( m_bInfoType == 0 )
 	{
@@ -2692,7 +2694,7 @@ BOOL CTTournamentPlayerInfo::Compare(const ITDetailInfo* pTarget)
 	{
 		return pTargetInfo->m_strName == m_strName &&
 			pTargetInfo->m_strText == m_strText &&
-			pTargetInfo->m_nLine == m_nLine;
+			pTargetInfo->m_matchKey == m_matchKey;
 	}
 }
 

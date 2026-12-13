@@ -7,7 +7,7 @@ A C# console port of the **functional core** of the 4Story launcher (`Tools/TLau
 2. Read `CT_NEWPATCH_ACK` → download base URL, **login-server endpoint**, min beta version, file list.
 3. Download + unzip any patch files into the game folder.
 4. Send `CT_PATCHSTART_REQ`.
-5. Launch `TClient.exe <loginIp> <loginPort>`.
+5. Launch `x64/TClient.exe <loginIp> <loginPort>`.
 
 The wire protocol is **not reimplemented** — it references `TPatch.Protocol` from the `TPatchSvr.Net`
 port (the same 8-byte plaintext framing), so the launcher and server can never drift.
@@ -29,14 +29,15 @@ run inside the game folder and it needs no arguments. CLI flags override the fil
 | `--version <n>` | client version to report (default: `config.ini` `version`, else `0`) |
 | `--game-dir <path>` | folder with `config.ini` + the client exe |
 | `--config <path>` | explicit `config.ini` |
-| `--exe <name>` | client exe (default: `config.ini` `exe`, else `TClient.exe`) |
+| `--exe <name>` | client exe (default: `config.ini` `exe`, else `x64/TClient.exe` on Windows or `TClient` elsewhere) |
 | `--no-launch` | do the patch handshake only; print the launch command |
 | `--launch-timeout <s>` | after spawning, wait `<s>`s then kill the client (test mode) |
 
 ## Notes
 
-- **Client privileges.** The default `x64\TClient.exe` runs as the caller. The launcher
-  retries with an elevation prompt if a legacy client requires administrator access.
+- **Client privileges.** The default `x64\TClient.exe` runs as the caller.
+  Both launchers migrate the old root executable setting in memory and reject
+  32-bit Windows executables even when supplied as an override.
 - **No `CTModuleProtector`.** The launcher's native module-tamper watchdog (keyed to `TClientMP.mpc`) is
   dropped — it is a launcher-side watchdog, not a gate the client needs to run on a private server.
 - **Scope.** This is the headless core; a GUI (WPF/WinForms) is a thin layer over `PatchClient` + the

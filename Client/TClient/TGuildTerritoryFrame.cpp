@@ -304,7 +304,7 @@ ITDetailInfoPtr CTGuildTerritoryFrame::GetTInfoKey( const CPoint& point )
 
 	if( pHITITEM || nIndex!=-1 )
 	{
-		DWORD dwParam = 0;
+		DWORD_PTR dwParam = 0;
 
 		if( pHITITEM != NULL )
 			dwParam = pHITITEM->m_param;

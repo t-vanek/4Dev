@@ -107,7 +107,7 @@ void CTTournamentSelectTarget::OnGM_TOURNAMENT_SELECT_TARGET()
 			int nSel = m_pLIST->GetCurSelIndex();
 			if( nSel != -1 )
 			{
-				DWORD dwCharID = m_pLIST->GetItemData( nSel, 0 );
+				DWORD dwCharID = static_cast<DWORD>(m_pLIST->GetItemData( nSel, 0 ));
 				pSESSION->SendCS_TOURNAMENTCHEER_REQ(
 					dwCharID,
 					m_bCheerItemInven,

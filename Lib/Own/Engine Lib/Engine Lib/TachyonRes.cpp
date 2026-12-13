@@ -742,7 +742,7 @@ void CTachyonRes::LockOBJ( LPOBJECT pOBJ)
 			{
 				(*itMESH).second->m_pMESH->Lock( m_pDEVICE->m_pDevice, &m_vMESHFILE);
 
-				if( pOBJ->m_bPivotCount < (*itMESH).second->m_pMESH->m_dwNodeCount + 1 )
+				if( (*itMESH).second->m_pMESH->m_dwNodeCount < MAX_PIVOT && pOBJ->m_bPivotCount < (*itMESH).second->m_pMESH->m_dwNodeCount + 1 )
 					pOBJ->m_bPivotCount = (BYTE) (*itMESH).second->m_pMESH->m_dwNodeCount + 1;
 			}
 		}
@@ -785,7 +785,7 @@ void CTachyonRes::LockOBJProgress( LPOBJECT pOBJ, BYTE bStep )
 			{
 				(*itMESH).second->m_pMESH->Lock( m_pDEVICE->m_pDevice, &m_vMESHFILE);
 
-				if( pOBJ->m_bPivotCount < (*itMESH).second->m_pMESH->m_dwNodeCount + 1 )
+				if( (*itMESH).second->m_pMESH->m_dwNodeCount < MAX_PIVOT && pOBJ->m_bPivotCount < (*itMESH).second->m_pMESH->m_dwNodeCount + 1 )
 					pOBJ->m_bPivotCount = (BYTE) (*itMESH).second->m_pMESH->m_dwNodeCount + 1;
 			}
 		}

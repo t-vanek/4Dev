@@ -197,14 +197,24 @@
 			return true;
 		}
 
-		void SubmitCascades(DWORD shader, uint64_t state, const float* wind, bool cutout)
+		void SubmitCascades(DWORD shader, uint64_t state, const float* wind, bool cutout, bool actor)
 		{
 			auto& fx = m_fx;
 			const auto program = GetProgram(shader | PROGRAM_SHADOW);
 			if(!bgfx::isValid(program)) { bgfx::discard(); return; }
 			// Soft alpha fringes must not cast a fully opaque rectangular shadow.
 			const float ref = float(m_vRS[D3DRS_ALPHAREF]&255)/255.0f;
-			const float alpha[] = {cutout ? fmaxf(0.35f,ref) : -1.0f,0,0,0};
+			float alpha[] = {cutout ? fmaxf(0.35f,ref) : -1.0f,-1.0f,0,0};
+			if(actor && cutout)
+			{
+				// Character stage 0 modulates texture alpha by diffuse or a constant.
+				alpha[0] = float(m_vRS[D3DRS_ALPHAREF]&255);
+				alpha[1] = m_vTSS[0][D3DTSS_ALPHAARG2] == D3DTA_CONSTANT ?
+					float(m_vTSS[0][D3DTSS_CONSTANT] >> 24) / 255.0f :
+					(m_vRS[D3DRS_LIGHTING] ? m_vMATERIAL.Diffuse.a : 1.0f);
+				alpha[2] = DWToFloat(m_vSAMP[0][D3DSAMP_MIPMAPLODBIAS]);
+				alpha[3] = m_vRS[D3DRS_ALPHAFUNC] == D3DCMP_GREATER ? 1.0f : 0.0f;
+			}
 			// Geometry and textures are retained across these draws. Each ordered
 			// shadow view must get its own complete position and alpha-test inputs.
 			bgfx::setUniform(m_vWORLDU.m_hUniform,m_vPackedWorld,

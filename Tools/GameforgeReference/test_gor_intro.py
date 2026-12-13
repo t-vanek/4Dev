@@ -14,43 +14,66 @@ constexpr WORD TUTORIAL_MAPID=2010,TSTART_D_CHAR_DIR=1,TSTART_C_CHAR_DIR=2,TSTAR
 constexpr int TSCENE_SCRIPT_DEFUGEL_ENTER=1,TSCENE_SCRIPT_CRAXION_ENTER=2,TSCENE_SCRIPT_BROIR_ENTER=3,TSCENE_SCRIPT_PEACE_ENTER=4;
 #define INT int
 struct Char{BYTE m_bContryID=4;WORD m_wDIR=0;int m_nDIR=0;};
-struct Map{WORD m_wMapID=0;};struct Scene{int calls=0,last=0;void StartScene(void*,void*,int n){calls++;last=n;}};
-struct CTClientGame{BYTE m_bFirstConnect=1;Char storage;Char* m_pMainChar=&storage;Map m_vMAP;Scene m_vTSCENE_PLAYER;void* m_pDevice=nullptr;void* m_pRES=nullptr;void DoEventFirstConnect();void InitialEntry();};
+struct Map{WORD m_wMapID=0;};struct Scene{int calls=0,last=0;bool IsRunning(){return false;}void StartScene(void*,void*,int n){calls++;last=n;}};
+struct CTClientGame{BYTE m_bFirstConnect=1;Char storage;Char* m_pMainChar=&storage;Map m_vMAP;Scene m_vTSCENE_PLAYER;void* m_pDevice=nullptr;void* m_pRES=nullptr;void DoEventFirstConnect();void InitialEntry();
+ BYTE m_bGHOST=0;
+ void TraceTeleportState(const char*,Char*,BYTE,WORD){}
+ void Portal(Char* pTOBJ){__PORTAL__}
+};
 __HELPER__
 __DISPATCH__
 void CTClientGame::InitialEntry(){__ENTRY__}
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 int main(){try{
- CTClientGame gor;gor.InitialEntry();require(!gor.m_bFirstConnect,"Playable Gor retained pending first-entry scene");
- for(int i=0;i<3;i++)gor.DoEventFirstConnect();require(gor.m_vTSCENE_PLAYER.calls==0,"Ordinary Gor portal started the Biseira camera");
- for(BYTE flag: {BYTE(0),BYTE(1),BYTE(2)}){CTClientGame tutorial;tutorial.m_vMAP.m_wMapID=TUTORIAL_MAPID;tutorial.m_bFirstConnect=flag;tutorial.InitialEntry();require(tutorial.m_bFirstConnect==flag,"Tutorial flag was consumed");}
- CTClientGame leaveTutorial;leaveTutorial.m_vMAP.m_wMapID=TUTORIAL_MAPID;leaveTutorial.InitialEntry();leaveTutorial.m_vMAP.m_wMapID=0;leaveTutorial.DoEventFirstConnect();require(leaveTutorial.m_vTSCENE_PLAYER.calls==1,"Actual tutorial exit intro was suppressed");
- gor.storage.m_bContryID=TCONTRY_D;gor.m_bFirstConnect=TRUE;gor.DoEventFirstConnect();require(gor.m_vTSCENE_PLAYER.calls==1&&gor.m_vTSCENE_PLAYER.last==TSCENE_SCRIPT_DEFUGEL_ENTER,"Country change intro regressed");
- gor.DoEventFirstConnect();require(gor.m_vTSCENE_PLAYER.calls==1,"Country intro repeated");
- for(BYTE country: {BYTE(0),BYTE(1),BYTE(2)}){CTClientGame nation;nation.storage.m_bContryID=country;nation.InitialEntry();require(nation.m_bFirstConnect==1,"Other country startup changed");}
- CTClientGame otherMap;otherMap.m_vMAP.m_wMapID=7;otherMap.InitialEntry();require(otherMap.m_bFirstConnect==1,"Unrelated map entry changed");
- CTClientGame unknownFlag;unknownFlag.m_bFirstConnect=2;unknownFlag.InitialEntry();require(unknownFlag.m_bFirstConnect==2,"Other start-act value changed");
- std::cout<<"Gor portals, tutorial entry/exit, country-change rearming, other maps/countries and start-act values validated\n";return 0;
+ for(BYTE country: {TCONTRY_D,TCONTRY_C,TCONTRY_B,TCONTRY_PEACE})
+ for(WORD map: {WORD(0),WORD(7),WORD(501)})
+ for(BYTE flag: {BYTE(0),BYTE(1),BYTE(2)}){
+  CTClientGame game;game.storage.m_bContryID=country;
+  for(int login=0;login<2;login++){
+   game.m_vMAP.m_wMapID=map;game.m_bFirstConnect=flag;game.InitialEntry();
+   require(!game.m_bFirstConnect,"Playable map retained pending first-entry scene");
+   game.Portal(game.m_pMainChar);game.m_vMAP.m_wMapID=0;game.Portal(game.m_pMainChar);
+   require(!game.m_vTSCENE_PLAYER.calls,"Ordinary portal started the camera");
+  }
+ }
+ for(BYTE flag: {BYTE(0),BYTE(1),BYTE(2)}){
+  CTClientGame game;game.m_vMAP.m_wMapID=TUTORIAL_MAPID;
+  game.m_bFirstConnect=flag;game.InitialEntry();
+  game.Portal(game.m_pMainChar);
+  require(game.m_bFirstConnect==flag&&!game.m_vTSCENE_PLAYER.calls,"Tutorial flag was consumed");
+  game.m_vMAP.m_wMapID=0;game.Portal(game.m_pMainChar);game.Portal(game.m_pMainChar);
+  require(game.m_vTSCENE_PLAYER.calls==(flag?1:0),"Unexpected number of tutorial exit intros");
+ }
+ CTClientGame game;Char pet;
+ game.storage.m_bContryID=TCONTRY_D;game.m_bFirstConnect=TRUE;
+ game.Portal(&pet);require(game.m_bFirstConnect&&!game.m_vTSCENE_PLAYER.calls,"Pet teleport consumed player event");
+ game.Portal(game.m_pMainChar);game.Portal(game.m_pMainChar);
+ require(game.m_vTSCENE_PLAYER.calls==1&&game.m_vTSCENE_PLAYER.last==TSCENE_SCRIPT_DEFUGEL_ENTER,"Country intro did not run exactly once");
+ std::cout<<"Ordinary and repeated portals, reconnect, pet transfer, tutorial and country change validated\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
 '''
 
 @unittest.skipUnless(shutil.which('cl'),'Run in a Visual Studio developer shell')
 class GorIntroTests(unittest.TestCase):
-    def test_actual_initial_entry_consumes_only_stale_gor_scene(self):
+    def test_portals_do_not_replay_start_act(self):
         source=(ROOT/'Client/TClient/CSHandler.cpp').read_text(encoding='utf-8-sig')
         start=source.index('static BYTE IntroFlagForInitialEntry(');end=source.index('bool _SortMATCH',start)
         helper=source[start:end]
         start=source.index('m_bFirstConnect = IntroFlagForInitialEntry(',source.index('int CTClientGame::OnCS_CHARINFO_ACK'))
         entry=source[start:source.index(';',start)+1]
         self.assertLess(start,source.index('if(m_bFirstConnect)',start))
-        game=(ROOT/'Client/TClient/TClientGame.cpp').read_text(encoding='utf-8-sig')
+        ack=source.split('int CTClientGame::OnCS_TELEPORT_ACK(',1)[1].split('int CTClientGame::OnCS_BEGINTELEPORT_ACK(',1)[0]
+        self.assertEqual(ack.count('DoEventFirstConnect();'),1)
+        end=ack.index('switch(bObjType)',ack.index('DoEventFirstConnect();'))
+        portal=ack[ack.rindex('if(pTOBJ == m_pMainChar)',0,ack.index('DoEventFirstConnect();')):end]
+        game=(ROOT/'Client/TClient/TClientGame.cpp').read_text(encoding='latin1')
         start=game.index('void CTClientGame::DoEventFirstConnect()');end=game.index('void CTClientGame::ResetDisplayChallengeInfo()',start)
         dispatch=game[start:end]
         with tempfile.TemporaryDirectory() as folder:
             work=Path(folder)
             for legacy in [True,False]:
                 cpp=work/'intro.cpp';exe=work/'intro.exe'
-                cpp.write_text(HARNESS.replace('__HELPER__',helper).replace('__DISPATCH__',dispatch).replace('__ENTRY__','' if legacy else entry),encoding='utf8')
+                cpp.write_text(HARNESS.replace('__PORTAL__',portal).replace('__HELPER__',helper).replace('__DISPATCH__',dispatch).replace('__ENTRY__','' if legacy else entry),encoding='utf8')
                 build=subprocess.run(['cl','/nologo','/EHsc','/std:c++17',str(cpp),'/Fe:'+str(exe)],cwd=work,capture_output=True,text=True,errors='replace')
                 self.assertEqual(0,build.returncode,build.stdout+build.stderr)
                 result=subprocess.run([str(exe)],capture_output=True,text=True)

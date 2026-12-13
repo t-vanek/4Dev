@@ -1,83 +1,7 @@
 #include "stdafx.h"
 #include "TachyonWnd.h"
-
-namespace
-{
-	// Helpers for the GPU (hardware vertex-shader) skinning path. The skinned
-	// vertex shader expects its constants in this fixed layout:
-	//   c0   light counts (dir, point)      c139/140 material ambient/diffuse
-	//   c2   scene ambient                  c157-168 world / view / projection
-	//   c3/5 texcoord transforms (4x2)      c170     options (x = skinning on)
-	//   c175.. directional[3] + point[3] lights
-	inline D3DMATRIX TransposeM(const D3DXMATRIX& m)
-	{
-		D3DXMATRIX r;
-		D3DXMatrixTranspose(&r, &m);
-		return r;
-	}
-
-	inline D3DXVECTOR4 ColorV(const D3DCOLORVALUE& v)
-	{
-		return D3DXVECTOR4(v.r, v.g, v.b, v.a);
-	}
-
-	inline D3DXVECTOR4 ColorARGB(D3DCOLOR v)
-	{
-		D3DXVECTOR4 r;
-		r.w = (((v & 0xFF000000) >> 24) & 0xFF) / 255.0f;
-		r.x = (((v & 0x00FF0000) >> 16) & 0xFF) / 255.0f;
-		r.y = (((v & 0x0000FF00) >>  8) & 0xFF) / 255.0f;
-		r.z =  ( v & 0x000000FF)               / 255.0f;
-		return r;
-	}
-
-	// Gather up to 3 directional + 3 point enabled lights from the fixed-function
-	// light state and upload them where the skinned vertex shader reads them.
-	void UploadSkinLights(LPTRENDERDEVICE pDev)
-	{
-		struct Lights
-		{
-			D3DXVECTOR4 dir_dir[3], dir_amb[3], dir_dif[3];
-			D3DXVECTOR4 pt_pos[3], pt_amb[3], pt_dif[3], pt_att[3], pt_rng[3];
-		} L;
-		ZeroMemory(&L, sizeof(L));
-
-		int dl = 0, pl = 0;
-		for( int i = 0; i < 8 && (dl < 3 || pl < 3); i++ )
-		{
-			BOOL bEnable = FALSE;
-			if( FAILED(pDev->GetLightEnable(i, &bEnable)) || !bEnable )
-				continue;
-
-			D3DLIGHT9 lt;
-			ZeroMemory(&lt, sizeof(lt));
-			if( FAILED(pDev->GetLight(i, &lt)) )
-				continue;
-
-			if( lt.Type == D3DLIGHT_DIRECTIONAL && dl < 3 )
-			{
-				L.dir_dir[dl] = D3DXVECTOR4(lt.Direction.x, lt.Direction.y, lt.Direction.z, 0.0f);
-				L.dir_amb[dl] = ColorV(lt.Ambient);
-				L.dir_dif[dl] = ColorV(lt.Diffuse);
-				dl++;
-			}
-			else if( lt.Type == D3DLIGHT_POINT && pl < 3 )
-			{
-				L.pt_pos[pl] = D3DXVECTOR4(lt.Position.x, lt.Position.y, lt.Position.z, 1.0f);
-				L.pt_amb[pl] = ColorV(lt.Ambient);
-				L.pt_dif[pl] = ColorV(lt.Diffuse);
-				L.pt_att[pl] = D3DXVECTOR4(lt.Attenuation0, lt.Attenuation1, lt.Attenuation2, 0.0f);
-				L.pt_rng[pl] = D3DXVECTOR4(lt.Range, 0.0f, 0.0f, 0.0f);
-				pl++;
-			}
-		}
-
-		pDev->SetVertexShaderConstantF(175, (const float*) &L, sizeof(L) / 16);
-
-		FLOAT counts[4] = { (FLOAT) dl, (FLOAT) pl, 1.0f, 0.0f };
-		pDev->SetVertexShaderConstantF(0, counts, 1);
-	}
-}
+#include "TWorldFrame.h"
+#include "TWorldEffects.h"
 
 CTachyonMedia *CTachyonObject::m_pMedia = NULL;
 
@@ -226,6 +150,7 @@ void CTachyonObject::ClearMatrix()
 	{
 		delete[] m_pBone;
 		m_pBone = NULL;
+		m_poseNodes = m_blendNodes = 0;
 	}
 }
 
@@ -270,7 +195,8 @@ void CTachyonObject::CalcOBJPIVOT( CD3DDevice *pDevice)
 		pANI->m_pANI->m_fCurTime = m_fActTime;
 		LPANIDATA pDATA = pANI->m_pANI->GetAniData();
 
-		if( pDATA && pDATA->m_pAni )
+		if( pDATA && pDATA->m_pAni && pDATA->m_pAni->IsEnable() && m_pBone && m_OBJ.m_pOBJ &&
+			pDATA->m_pAni->GetNodeCount() < m_OBJ.m_pOBJ->m_bPivotCount )
 		{
 			for( int i=0; i<pDATA->m_pAni->GetNodeCount(); i++)
 				m_pBone[i + 1] = pDATA->m_pAni->m_pBones[i] * m_vPosition;
@@ -282,7 +208,7 @@ void CTachyonObject::CalcOBJPIVOT( CD3DDevice *pDevice)
 	{
 		CTachyonObject *pEQUIP = (*itOBJ).second;
 
-		if(pEQUIP)
+		if(pEQUIP && m_pBone && m_OBJ.m_pOBJ && itOBJ->first < m_OBJ.m_pOBJ->m_bPivotCount)
 		{
 			D3DXMATRIX vPosition = pEQUIP->m_vPosition;
 
@@ -617,9 +543,14 @@ void CTachyonObject::BeginBlend( LPANISET pPREV,
 	LPANIDATA pPrevDATA = pPREV->GetAniData();
 	LPANIDATA pNextDATA = pNEXT->GetAniData();
 
-	if( !pPrevDATA || !pPrevDATA->m_pAni ||
-		!pNextDATA || !pNextDATA->m_pAni )
+	m_blendNodes = 0;
+	if(!pPrevDATA || !pPrevDATA->m_pAni || !pPrevDATA->m_pAni->IsEnable() ||
+		!pNextDATA || !pNextDATA->m_pAni || !pNextDATA->m_pAni->IsEnable() ||
+		!m_pBlend || !m_pBlendKEY || !m_OBJ.m_pOBJ ||
+		pPrevDATA->m_pAni->GetNodeCount() != pNextDATA->m_pAni->GetNodeCount() ||
+		pNextDATA->m_pAni->GetNodeCount() >= m_OBJ.m_pOBJ->m_bPivotCount)
 		return;
+	m_blendNodes = pNextDATA->m_pAni->GetNodeCount();
 
 	pPrevDATA->m_pAni->GetFrameMatrix(
 		m_pBlend,
@@ -1267,71 +1198,76 @@ LPD3DXMATRIX CTachyonObject::GetMeshMatrix()
 	return NULL;
 }
 
-void CTachyonObject::ApplyMatrix(CD3DDevice *pDevice)
+
+// Calculate one pose for the object. Each mesh supplies its own inverse bind
+// matrices when drawn; the first cloth slot can be rigid or have fewer bones.
+void CTachyonObject::ApplyMatrix(CD3DDevice* device)
 {
-	static FLOAT vWORLD[4 * 3 * MAX_PIVOT + 4];
-	LPANI pANI = GetCurANI();
-
-	if (pANI && pANI->m_pANI)
-	{
-		pANI->m_pANI->m_fCurTime = m_fActTime;
-		LPANIDATA pDATA = pANI->m_pANI->GetAniData();
-
-		if (pDATA && pDATA->m_pAni)
-		{
-			FLOAT fBlendTime = FLOAT(m_dwBlendTick) / FLOAT(m_dwBlend);
-			BYTE bBlend = (m_dwBlendTick < m_dwBlend ? TRUE : FALSE) && m_bBlend;
-
-			LPD3DXMATRIX pInit = GetMeshMatrix();
-
-			pDATA->m_pAni->GetFrameMatrix(
-				m_pBone,
-				bBlend ? m_pBlend : NULL,
-				bBlend ? m_pBlendKEY : NULL,
-				m_pPivot,
-				m_vPosition, 0,
-				pANI->m_pANI->m_fLocalTime,
-				fBlendTime);
-
-			if (m_bUseSHADER)
-			{
-				D3DXMatrixTranspose((LPD3DXMATRIX)vWORLD, m_pBone);
-				for (int i = 0; i < pDATA->m_pAni->GetNodeCount(); i++)
-					D3DXMatrixTranspose((LPD3DXMATRIX)&vWORLD[12 * (i + 1)], TTEMP((pInit ? pInit[i] * m_pBone[i + 1] : m_pBone[i + 1])));
-
-				pDevice->m_pDevice->SetVertexShaderConstantF(
-					pDevice->m_vConstantVS[VC_WORLD],
-					vWORLD,
-					3 * (pDATA->m_pAni->GetNodeCount() + 1));
-			}
-			else
-			{
-				pDevice->m_pDevice->SetTransform(D3DTS_WORLDMATRIX(0), &m_pBone[0]);
-
-				for (int i = 0; i < pDATA->m_pAni->GetNodeCount(); i++)
-					pDevice->m_pDevice->SetTransform(D3DTS_WORLDMATRIX(i + 1), pInit ? TTEMP((pInit[i] * m_pBone[i + 1])) : &m_pBone[i + 1]);
-			}
-		}
-		else if (m_bUseSHADER)
-		{
-			D3DXMatrixTranspose((LPD3DXMATRIX)vWORLD, &m_vPosition);
-			pDevice->m_pDevice->SetVertexShaderConstantF(
-				pDevice->m_vConstantVS[VC_WORLD],
-				vWORLD, 3);
-		}
-		else
-			pDevice->m_pDevice->SetTransform(D3DTS_WORLD, &m_vPosition);
-	}
-	else if (m_bUseSHADER)
-	{
-		D3DXMatrixTranspose((LPD3DXMATRIX)vWORLD, &m_vPosition);
-		pDevice->m_pDevice->SetVertexShaderConstantF(
-			pDevice->m_vConstantVS[VC_WORLD],
-			vWORLD, 3);
-	}
-	else
-		pDevice->m_pDevice->SetTransform(D3DTS_WORLD, &m_vPosition);
+	ApplyPose(device, nullptr, 0, 0.0f);
 }
+
+void CTachyonObject::ApplyPose(CD3DDevice* device, LPANI secondary, BYTE root, FLOAT secondaryTime)
+{
+	m_poseNodes = 0;
+	auto& capture = WorldCapture();
+	const UINT capacity = m_OBJ.m_pOBJ && m_pBone ? m_OBJ.m_pOBJ->m_bPivotCount : 0;
+	LPANI action = GetCurANI();
+	if(capacity && action && action->m_pANI)
+	{
+		auto* primary = action->m_pANI;
+		primary->m_fCurTime = m_fActTime;
+		LPANIDATA data = primary->GetAniData();
+		if(data && data->m_pAni && data->m_pAni->IsEnable() &&
+			data->m_pAni->GetNodeCount() < capacity)
+		{
+			m_poseNodes = data->m_pAni->GetNodeCount();
+			const bool blend = m_dwBlendTick < m_dwBlend && m_bBlend && m_blendNodes == m_poseNodes;
+			data->m_pAni->GetFrameMatrix(m_pBone, blend ? m_pBlend : nullptr,
+				blend ? m_pBlendKEY : nullptr, m_pPivot, m_vPosition, 0, primary->m_fLocalTime,
+				blend ? FLOAT(m_dwBlendTick) / FLOAT(m_dwBlend) : 0.0f);
+
+			// A missing upper-body clip leaves the locomotion pose intact.
+			if(root && root <= m_poseNodes && secondary && secondary->m_pANI)
+			{
+				auto* overlay = secondary->m_pANI;
+				overlay->m_fCurTime = secondaryTime;
+				LPANIDATA sub = overlay->GetAniData();
+				if(sub && sub->m_pAni && sub->m_pAni->IsEnable() &&
+					root <= sub->m_pAni->GetNodeCount() && sub->m_pAni->GetNodeCount() <= m_poseNodes)
+					sub->m_pAni->GetFrameMatrix(m_pBone, nullptr, nullptr, m_pPivot,
+						m_pBone[root], root, overlay->m_fLocalTime, 0.0f);
+			}
+			if(capture.recording) ++capture.frame.poses;
+		}
+	}
+	// Always set the root, including the no-animation path. Unused attachment
+	// pivots must not retain a previous action's world position.
+	if(capacity)
+	{
+		m_pBone[0] = m_vPosition;
+		for(UINT i = m_poseNodes + 1; i < capacity; ++i)
+			m_pBone[i] = m_vPosition;
+	}
+	device->m_pDevice->SetTransform(D3DTS_WORLD, &m_vPosition);
+}
+
+bool CTachyonObject::BindSkin(CD3DDevice* device, CTachyonMesh* mesh, CTachyonMesh*& bound)
+{
+	if(!mesh->m_dwNodeCount) return false;
+	if(!m_poseNodes || !mesh->m_pBones)
+	{
+		if(WorldCapture().recording) ++WorldCapture().frame.missingPoses;
+		return false;
+	}
+	if(bound == mesh) return true;
+	const UINT count = min(m_poseNodes, mesh->m_dwNodeCount);
+	if(!bound || min(m_poseNodes, bound->m_dwNodeCount) != count ||
+		memcmp(bound->m_pBones, mesh->m_pBones, count * sizeof(D3DXMATRIX)) != 0)
+		device->m_pDevice->SetSkinPalette(m_pBone, mesh->m_pBones, count);
+	bound = mesh;
+	return true;
+}
+
 
 void CTachyonObject::ApplyTexture( CD3DDevice *pDevice,
 								   LPOBJTEX pTEX,
@@ -1349,6 +1285,11 @@ void CTachyonObject::ApplyTexture( CD3DDevice *pDevice,
 		UVKEY vKey = pTEX->m_pTEX[nSTG]->GetUV();
 		FLOAT fMIP = pTEX->m_pTEX[nSTG]->m_fMipBias + m_fMipFactor;
 
+		// Prefer smooth mip transitions on actors without pushing their
+		// already negative default bias further into shimmering detail.
+		const auto* fx = WorldEffects();
+		const bool actor = fx && fx->casters && fx->actorPass;
+		if(actor && fMIP > -0.5f) fMIP = -0.5f;
 		CTMath::GetUVMatrix( &vUV, &vKey);
 		if(m_bUseSHADER)
 		{
@@ -1363,7 +1304,7 @@ void CTachyonObject::ApplyTexture( CD3DDevice *pDevice,
 		else
 			pDevice->m_pDevice->SetTransform( nSTG == 0 ? D3DTS_TEXTURE0 : D3DTS_TEXTURE1, &vUV);
 
-		pDevice->m_pDevice->SetSamplerState( nSTG, D3DSAMP_MIPFILTER, pTEX->m_pTEX[nSTG]->m_dwMipFilter);
+		pDevice->m_pDevice->SetSamplerState( nSTG, D3DSAMP_MIPFILTER, actor ? D3DTEXF_LINEAR : pTEX->m_pTEX[nSTG]->m_dwMipFilter);
 		pDevice->m_pDevice->SetSamplerState( nSTG, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD) &fMIP));
 		pDevice->m_pDevice->SetTexture( nSTG, pTexture);
 	}
@@ -1389,59 +1330,6 @@ void CTachyonObject::ApplyTexture( CD3DDevice *pDevice,
 
 void CTachyonObject::RenderSILHOUETTE( CD3DDevice *pDevice, CD3DCamera *pCamera, DWORD dwColor, BOOL bChild )
 {
-	static DWORD vCOLOROP[PS_COUNT] = {
-		D3DTOP_DISABLE,						// PS_STAGE1
-		D3DTOP_MODULATE,					// PS_MODULATE
-		D3DTOP_MODULATE2X,					// PS_MODULATE2X
-		D3DTOP_MODULATE4X,					// PS_MODULATE4X
-		D3DTOP_ADD,							// PS_ADD
-		D3DTOP_ADDSIGNED,					// PS_ADDSIGNED
-		D3DTOP_ADDSIGNED2X,					// PS_ADDSIGNED2X
-		D3DTOP_SUBTRACT,					// PS_SUBTRACT
-		D3DTOP_ADDSMOOTH,					// PS_ADDSMOOTH
-		D3DTOP_BLENDDIFFUSEALPHA,			// PS_BLENDDIFFUSEALPHA
-		D3DTOP_BLENDTEXTUREALPHA,			// PS_BLENDTEXTUREALPHA
-		D3DTOP_BLENDFACTORALPHA,			// PS_BLENDFACTORALPHA
-		D3DTOP_BLENDTEXTUREALPHAPM,			// PS_BLENDTEXTUREALPHAPM
-		D3DTOP_BLENDCURRENTALPHA,			// PS_BLENDCURRENTALPHA
-		D3DTOP_MODULATEALPHA_ADDCOLOR,		// PS_MODULATEALPHA_ADDCOLOR
-		D3DTOP_MODULATECOLOR_ADDALPHA,		// PS_MODULATECOLOR_ADDALPHA
-		D3DTOP_MODULATEINVALPHA_ADDCOLOR,	// PS_MODULATEINVALPHA_ADDCOLOR
-		D3DTOP_MODULATEINVCOLOR_ADDALPHA,	// PS_MODULATEINVCOLOR_ADDALPHA
-		D3DTOP_DOTPRODUCT3,					// PS_DOTPRODUCT3
-		D3DTOP_MULTIPLYADD,					// PS_MULTIPLYADD
-		D3DTOP_LERP,						// PS_LERP
-		D3DTOP_DISABLE,						// PS_SHADER
-		D3DTOP_DISABLE,						// PS_DETAILMAP
-		D3DTOP_DISABLE};					// PS_MAP
-
-	static BYTE vALPHAOP[PS_COUNT] = {
-		FALSE,	// PS_STAGE1
-		TRUE,	// PS_MODULATE
-		TRUE,	// PS_MODULATE2X
-		TRUE,	// PS_MODULATE4X
-		TRUE,	// PS_ADD
-		TRUE,	// PS_ADDSIGNED
-		TRUE,	// PS_ADDSIGNED2X
-		TRUE,	// PS_SUBTRACT
-		TRUE,	// PS_ADDSMOOTH
-		TRUE,	// PS_BLENDDIFFUSEALPHA
-		TRUE,	// PS_BLENDTEXTUREALPHA
-		TRUE,	// PS_BLENDFACTORALPHA
-		TRUE,	// PS_BLENDTEXTUREALPHAPM
-		TRUE,	// PS_BLENDCURRENTALPHA
-		FALSE,	// PS_MODULATEALPHA_ADDCOLOR
-		FALSE,	// PS_MODULATECOLOR_ADDALPHA
-		FALSE,	// PS_MODULATEINVALPHA_ADDCOLOR
-		FALSE,	// PS_MODULATEINVCOLOR_ADDALPHA
-		TRUE,	// PS_DOTPRODUCT3
-		TRUE,	// PS_MULTIPLYADD
-		TRUE,	// PS_LERP
-		TRUE,	// PS_SHADER
-		TRUE,	// PS_DETAILMAP
-		TRUE};	// PS_MAP
-
-	LPANI pANI = GetCurANI();
 	MAPOBJPART::iterator it;
 
 	pDevice->m_pDevice->SetSamplerState( 0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
@@ -1475,52 +1363,7 @@ void CTachyonObject::RenderSILHOUETTE( CD3DDevice *pDevice, CD3DCamera *pCamera,
 	pDevice->m_pDevice->SetTextureStageState( 1, D3DTSS_COLOROP, D3DTOP_DISABLE );
 
 	ApplyMatrix(pDevice);
-
-	// ----- GPU skinning per-object setup for the silhouette (bones filled once;
-	//        framePacket/view is uploaded per outline pass below) -----
-	BOOL bObjGPUSkin = FALSE;
-	LPTTEXTURE pBonesTex = NULL;
-	if( pDevice->m_bGPUSkinReady && pANI && pANI->m_pANI )
-	{
-		LPANIDATA pDATA = pANI->m_pANI->GetAniData();
-
-		pBonesTex = pDevice->m_pBonesTexture[pDevice->m_dwBonesIndex];
-		pDevice->m_dwBonesIndex = (pDevice->m_dwBonesIndex + 1) % CD3DDevice::BONES_RING;
-
-		if( pDATA && pDATA->m_pAni && pBonesTex )
-		{
-			int nNode = pDATA->m_pAni->GetNodeCount();
-			LPD3DXMATRIX pInit = GetMeshMatrix();
-
-			D3DMATRIX vBONES[256];
-			ZeroMemory(vBONES, sizeof(vBONES));
-			D3DXMatrixTranspose((LPD3DXMATRIX) &vBONES[0], &m_pBone[0]);
-			for( int n = 0; n < nNode && (n + 1) < 256; n++ )
-			{
-				D3DXMATRIX mB = pInit ? (pInit[n] * m_pBone[n + 1]) : m_pBone[n + 1];
-				D3DXMatrixTranspose((LPD3DXMATRIX) &vBONES[n + 1], &mB);
-			}
-
-			D3DLOCKED_RECT lr;
-			ZeroMemory(&lr, sizeof(lr));
-			if( SUCCEEDED(pBonesTex->LockRect(0, &lr, NULL, 0)) )
-			{
-				if( lr.pBits )
-					memcpy(lr.pBits, vBONES, sizeof(vBONES));
-
-				pBonesTex->UnlockRect(0);
-			}
-
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_MIPFILTER, D3DTEXF_POINT);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_ADDRESSW, D3DTADDRESS_CLAMP);
-
-			bObjGPUSkin = TRUE;
-		}
-	}
+	CTachyonMesh* bound = nullptr;
 
 	D3DXVECTOR3 vOffset[4] =
 	{
@@ -1539,21 +1382,6 @@ void CTachyonObject::RenderSILHOUETTE( CD3DDevice *pDevice, CD3DCamera *pCamera,
 
 		pDevice->m_pDevice->SetTransform( D3DTS_VIEW, &mView);
 
-		if(bObjGPUSkin)
-		{
-			// per outline-pass: world=identity (baked into bones), view=this pass's offset view, projection
-			D3DMATRIX framePacket[3];
-			D3DXMATRIX idn;
-			D3DXMatrixIdentity(&idn);
-			framePacket[0] = TransposeM(idn);
-			framePacket[1] = TransposeM(mView);
-			framePacket[2] = TransposeM(pCamera->m_matProjection);
-			pDevice->m_pDevice->SetVertexShaderConstantF(157, (const float*) &framePacket[0], 12);
-
-			FLOAT vOptions[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
-			pDevice->m_pDevice->SetVertexShaderConstantF(170, vOptions, 1);
-		}
-
 		for( it = m_OBJ.m_mapDRAW.begin(); it != m_OBJ.m_mapDRAW.end(); it++)
 		{
 			VECTOROBJPART *pDRAW = (*it).second;
@@ -1561,95 +1389,32 @@ void CTachyonObject::RenderSILHOUETTE( CD3DDevice *pDevice, CD3DCamera *pCamera,
 			for( int i=0; i<INT(pDRAW->size()); i++)
 			{
 				LPOBJPART pPART = (*pDRAW)[i];
-				PSTYPE nPS = PS_STAGE1;
-				FLOAT vARG[4] = {
-						-1.0f,
-						-1.0f,
-						0.0f, 0.0f};
-
-				BOOL bPartGPUSkin = bObjGPUSkin && pPART->m_pMESH->m_dwNodeCount > 0;
-
-				if(bPartGPUSkin)
-				{
-					// hardware vertex-shader skinning; flat outline color comes from the
-					// fixed-function TFACTOR texture stage set up above (PS = none).
-					pDevice->m_pDevice->SetRenderState( D3DRS_VERTEXBLEND, D3DVBF_DISABLE);
-					pDevice->m_pDevice->SetVertexShader(pDevice->m_pSkinnedVS);
-					pDevice->m_pDevice->SetVertexDeclaration(pDevice->m_pSkinnedDECL);
-					pDevice->m_pDevice->SetPixelShader(NULL);
-					pDevice->m_pDevice->SetTexture(D3DVERTEXTEXTURESAMPLER0, pBonesTex);
-				}
-				else if(m_bUseSHADER)
-				{
-					FLOAT vCOLOR[4] = {
-						((FLOAT) ((dwCOLOR & 0x00FF0000) >> 16)) / 255.0f,
-						((FLOAT) ((dwCOLOR & 0x0000FF00) >> 8)) / 255.0f,
-						((FLOAT) (dwCOLOR & 0x000000FF)) / 255.0f,
-						((FLOAT) ((dwCOLOR & 0xFF000000) >> 24)) / 255.0f};
-
-					if( m_nVS == VS_WMESHVERTEX )
-					{
-						BOOL bSkinning = pPART->m_pMESH->m_dwNodeCount && pANI && pANI->m_pANI ? TRUE : FALSE;
-
-						pDevice->m_pDevice->SetVertexShaderConstantB(
-							pDevice->m_vConstantVS[VC_SKINNING],
-							&bSkinning, 1);
-					}
-
-					pDevice->m_pDevice->SetPixelShaderConstantF(
-						pDevice->m_vConstantPS[PC_ARG],
-						vARG, 1);
-
-					pDevice->m_pDevice->SetPixelShaderConstantF(
-						pDevice->m_vConstantPS[PC_TFACTOR],
-						vCOLOR, 1);
-
-					pDevice->m_pDevice->SetVertexShader(pDevice->m_pVertexShader[m_nVS]);
-					pDevice->m_pDevice->SetVertexDeclaration(pDevice->m_pDECL[m_nVS]);
-					pDevice->m_pDevice->SetPixelShader(pDevice->m_pPixelShader[nPS]);
-				}
-				else
-				{
-					pDevice->m_pDevice->SetRenderState( D3DRS_VERTEXBLEND, pPART->m_pMESH->m_dwNodeCount && pANI && pANI->m_pANI ? D3DVBF_3WEIGHTS : D3DVBF_DISABLE);
-					pDevice->m_pDevice->SetRenderState( D3DRS_TEXTUREFACTOR, dwCOLOR);
-
-					pDevice->m_pDevice->SetFVF(pPART->m_pMESH->m_dwNodeCount ? T3DFVF_WMESHVERTEX : T3DFVF_MESHVERTEX);
-				}
-
-				CTachyonMesh::m_bGPUSkin = bPartGPUSkin;
+				const bool skin = BindSkin(pDevice, pPART->m_pMESH, bound);
+				pDevice->m_pDevice->SetRenderState(D3DRS_VERTEXBLEND, skin ? D3DVBF_3WEIGHTS : D3DVBF_DISABLE);
+				pDevice->m_pDevice->SetRenderState(D3DRS_TEXTUREFACTOR, dwCOLOR);
+				pDevice->m_pDevice->SetFVF(pPART->m_pMESH->m_dwNodeCount ? T3DFVF_WMESHVERTEX : T3DFVF_MESHVERTEX);
 
 				if( pPART->m_pMESH->m_bVBType != VBTYPE_GLOBAL || pPART->m_pMESH->m_bUseVB )
 					pPART->m_pMESH->Render( pDevice->m_pDevice, pPART->m_dwIndex, 0 );
 
-				CTachyonMesh::m_bGPUSkin = FALSE;
-
 				pDevice->m_pDevice->SetVertexShader(NULL);
 				pDevice->m_pDevice->SetPixelShader(NULL);
-
-				if(bPartGPUSkin)
-				{
-					pDevice->m_pDevice->SetVertexDeclaration(NULL);
-					pDevice->m_pDevice->SetTexture(D3DVERTEXTEXTURESAMPLER0, NULL);
-				}
 			}
 		}
 
-		MAPOBJECT::iterator itOBJ;
-		for( itOBJ = m_mapEQUIP.begin(); itOBJ != m_mapEQUIP.end(); itOBJ++)
-		{
-			CTachyonObject *pEQUIP = (*itOBJ).second;
+	}
 
-			if(pEQUIP)
-			{
-				D3DXMATRIX vPosition = pEQUIP->m_vPosition;
-
-				pEQUIP->m_vPosition *= m_pBone[(*itOBJ).first];
-				pEQUIP->m_bAlpha = 255;
-				pEQUIP->m_bLOD = m_bLOD;
-				pEQUIP->RenderSILHOUETTE( pDevice, pCamera, dwColor, TRUE);
-				pEQUIP->m_vPosition = vPosition;
-			}
-		}
+	// Each attachment draws its own four offsets, once after the parent.
+	// Recursing inside the loop also replaced the parent palette mid-outline.
+	for(const auto& entry : m_mapEQUIP)
+	{
+		CTachyonObject* child = entry.second;
+		if(!child || !m_pBone || !m_OBJ.m_pOBJ || entry.first >= m_OBJ.m_pOBJ->m_bPivotCount)
+			continue;
+		const D3DXMATRIX saved = child->m_vPosition;
+		child->m_vPosition *= m_pBone[entry.first];
+		child->RenderSILHOUETTE(pDevice, pCamera, dwColor, TRUE);
+		child->m_vPosition = saved;
 	}
 
 	if( !bChild )
@@ -1675,6 +1440,9 @@ void CTachyonObject::RenderSILHOUETTE( CD3DDevice *pDevice, CD3DCamera *pCamera,
 void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBlend)
 {
 	TPERF_COUNT( "renders", 1);
+	auto& frame = WorldCapture().frame;
+	if(frame.playerInColorPass == this)
+		++frame.playerDraws;
 
 	static DWORD vCOLOROP[PS_COUNT] = {
 		D3DTOP_DISABLE,						// PS_STAGE1
@@ -1762,88 +1530,7 @@ void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBl
 	pDevice->m_pDevice->SetRenderState( D3DRS_NORMALIZENORMALS, TRUE);
 
 	ApplyMatrix(pDevice);
-
-	// ----- GPU skinning per-object setup -----
-	// Build the bone palette (same matrices as the legacy software path) into the
-	// bones texture and upload the skinned shader's per-object constants, so skinned
-	// meshes can be transformed on the GPU instead of CPU software vertex processing.
-	BOOL bObjGPUSkin = FALSE;
-	LPTTEXTURE pBonesTex = NULL;
-	if( pDevice->m_bGPUSkinReady && pANI && pANI->m_pANI )
-	{
-		LPANIDATA pDATA = pANI->m_pANI->GetAniData();
-
-		// Cycle through the bones-texture ring so this object doesn't lock a texture
-		// the GPU is still reading from another object this frame (which stalls).
-		pBonesTex = pDevice->m_pBonesTexture[pDevice->m_dwBonesIndex];
-		pDevice->m_dwBonesIndex = (pDevice->m_dwBonesIndex + 1) % CD3DDevice::BONES_RING;
-
-		if( pDATA && pDATA->m_pAni && pBonesTex )
-		{
-			int nNode = pDATA->m_pAni->GetNodeCount();
-			LPD3DXMATRIX pInit = GetMeshMatrix();
-
-			D3DMATRIX vBONES[256];
-			ZeroMemory(vBONES, sizeof(vBONES));
-
-			D3DXMatrixTranspose((LPD3DXMATRIX) &vBONES[0], &m_pBone[0]);
-			for( int n = 0; n < nNode && (n + 1) < 256; n++ )
-			{
-				D3DXMATRIX mB = pInit ? (pInit[n] * m_pBone[n + 1]) : m_pBone[n + 1];
-				D3DXMatrixTranspose((LPD3DXMATRIX) &vBONES[n + 1], &mB);
-			}
-
-			D3DLOCKED_RECT lr;
-			ZeroMemory(&lr, sizeof(lr));
-			if( SUCCEEDED(pBonesTex->LockRect(0, &lr, NULL, 0)) )
-			{
-				if( lr.pBits )
-					memcpy(lr.pBits, vBONES, sizeof(vBONES));
-
-				pBonesTex->UnlockRect(0);
-			}
-
-			D3DMATRIX framePacket[3];
-			D3DXMATRIX idn;
-			D3DXMatrixIdentity(&idn);
-			framePacket[0] = TransposeM(idn);						// g_world (object world is baked into the bones)
-			framePacket[1] = TransposeM(pCamera->m_matView);		// g_view
-			framePacket[2] = TransposeM(pCamera->m_matProjection);	// g_projection
-			pDevice->m_pDevice->SetVertexShaderConstantF(157, (const float*) &framePacket[0], 12);
-
-			FLOAT vOptions[4] = { 1.0f, 0.0f, 0.0f, 0.0f };			// x = skinning enabled
-			pDevice->m_pDevice->SetVertexShaderConstantF(170, vOptions, 1);
-
-			// identity texcoord transforms (milestone 1: raw mesh UVs)
-			FLOAT vTexId[8] = { 1,0,0,0, 0,1,0,0 };
-			pDevice->m_pDevice->SetVertexShaderConstantF(3, vTexId, 2);
-			pDevice->m_pDevice->SetVertexShaderConstantF(5, vTexId, 2);
-
-			DWORD dwAmbient = 0xFFFFFFFF;
-			pDevice->m_pDevice->GetRenderState(D3DRS_AMBIENT, &dwAmbient);
-			D3DXVECTOR4 vAmb = ColorARGB(dwAmbient);
-			pDevice->m_pDevice->SetVertexShaderConstantF(2, &vAmb.x, 1);
-
-			D3DMATERIAL9 mtl;
-			ZeroMemory(&mtl, sizeof(mtl));
-			pDevice->m_pDevice->GetMaterial(&mtl);
-			D3DXVECTOR4 vMtl[2] = { ColorV(mtl.Ambient), ColorV(mtl.Diffuse) };
-			pDevice->m_pDevice->SetVertexShaderConstantF(139, &vMtl[0].x, 2);
-
-			UploadSkinLights(pDevice->m_pDevice);
-
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_MIPFILTER, D3DTEXF_POINT);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-			pDevice->m_pDevice->SetSamplerState(D3DVERTEXTEXTURESAMPLER0, D3DSAMP_ADDRESSW, D3DTADDRESS_CLAMP);
-			// (the bones texture itself is bound/unbound per skinned part below, so it
-			//  never stays bound into a software-VP draw, which would crash d3d9.)
-
-			bObjGPUSkin = TRUE;
-		}
-	}
+	CTachyonMesh* bound = nullptr;
 
 	for( it = m_OBJ.m_mapDRAW.begin(); it != m_OBJ.m_mapDRAW.end(); it++)
 	{
@@ -1983,20 +1670,7 @@ void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBl
 			if( itCOLOR != m_mapCOLOR.end() )
 				dwCOLOR = (*itCOLOR).second;
 
-			BOOL bPartGPUSkin = bObjGPUSkin && pPART->m_pMESH->m_dwNodeCount > 0;
-
-			if(bPartGPUSkin)
-			{
-				// Hardware vertex-shader skinning (bones from m_pBonesTexture);
-				// pixel shading uses the fixed-function stages configured above.
-				pDevice->m_pDevice->SetRenderState( D3DRS_VERTEXBLEND, D3DVBF_DISABLE);
-				pDevice->m_pDevice->SetRenderState( D3DRS_TEXTUREFACTOR, dwCOLOR);
-				pDevice->m_pDevice->SetVertexShader(pDevice->m_pSkinnedVS);
-				pDevice->m_pDevice->SetVertexDeclaration(pDevice->m_pSkinnedDECL);
-				pDevice->m_pDevice->SetPixelShader(NULL);
-				pDevice->m_pDevice->SetTexture(D3DVERTEXTEXTURESAMPLER0, pBonesTex);
-			}
-			else if(m_bUseSHADER)
+			if(m_bUseSHADER)
 			{
 				FLOAT vCOLOR[4] = {
 					((FLOAT) ((dwCOLOR & 0x00FF0000) >> 16)) / 255.0f,
@@ -2027,30 +1701,21 @@ void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBl
 			}
 			else
 			{
-				pDevice->m_pDevice->SetRenderState( D3DRS_VERTEXBLEND, pPART->m_pMESH->m_dwNodeCount && pANI && pANI->m_pANI ? D3DVBF_3WEIGHTS : D3DVBF_DISABLE);
+				const bool skin = BindSkin(pDevice, pPART->m_pMESH, bound);
+				pDevice->m_pDevice->SetRenderState(D3DRS_VERTEXBLEND, skin ? D3DVBF_3WEIGHTS : D3DVBF_DISABLE);
 				pDevice->m_pDevice->SetRenderState( D3DRS_TEXTUREFACTOR, dwCOLOR);
 
 				pDevice->m_pDevice->SetFVF(pPART->m_pMESH->m_dwNodeCount ? T3DFVF_WMESHVERTEX : T3DFVF_MESHVERTEX);
 			}
 
-			CTachyonMesh::m_bGPUSkin = bPartGPUSkin;
-
 			if( pPART->m_pMESH->m_bVBType != VBTYPE_GLOBAL || pPART->m_pMESH->m_bUseVB )
 				pPART->m_pMESH->Render( pDevice->m_pDevice, pPART->m_dwIndex, m_bLOD ? pPART->m_pMESH->GetLevel(fDIST) : 0);
-
-			CTachyonMesh::m_bGPUSkin = FALSE;
 
 			if(bPSC)
 				pDevice->m_pDevice->SetTextureStageState( 0, D3DTSS_CONSTANT, 0xFFFFFFFF);
 
 			pDevice->m_pDevice->SetVertexShader(NULL);
 			pDevice->m_pDevice->SetPixelShader(NULL);
-
-			if(bPartGPUSkin)
-			{
-				pDevice->m_pDevice->SetVertexDeclaration(NULL);
-				pDevice->m_pDevice->SetTexture(D3DVERTEXTEXTURESAMPLER0, NULL);
-			}
 		}
 	}
 
@@ -2059,15 +1724,21 @@ void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBl
 	{
 		CTachyonObject *pEQUIP = (*itOBJ).second;
 
-		if(pEQUIP)
+		if(pEQUIP && m_pBone && m_OBJ.m_pOBJ && itOBJ->first < m_OBJ.m_pOBJ->m_bPivotCount)
 		{
-			D3DXMATRIX vPosition = pEQUIP->m_vPosition;
-
-			pEQUIP->m_vPosition *= m_pBone[(*itOBJ).first];
+			const D3DXMATRIX saved = pEQUIP->m_vPosition;
+			const auto alpha = pEQUIP->m_bAlpha;
+			const auto lod = pEQUIP->m_bLOD;
+			const auto zWrite = pEQUIP->m_bZWrite;
+			pEQUIP->m_vPosition *= m_pBone[itOBJ->first];
 			pEQUIP->m_bAlpha = m_bAlpha;
 			pEQUIP->m_bLOD = m_bLOD;
-			pEQUIP->Render( pDevice, pCamera);
-			pEQUIP->m_vPosition = vPosition;
+			pEQUIP->m_bZWrite = m_bZWrite && zWrite;
+			pEQUIP->Render(pDevice, pCamera);
+			pEQUIP->m_vPosition = saved;
+			pEQUIP->m_bAlpha = alpha;
+			pEQUIP->m_bLOD = lod;
+			pEQUIP->m_bZWrite = zWrite;
 		}
 	}
 
@@ -2165,7 +1836,8 @@ void CTachyonObject::CalcSFX( CD3DDevice *pDevice, LPVECTOROBJSFX pSFX)
 			pTSFX->m_vGlobal._42 = pItem->m_pSFX->m_vPOS.y;
 			pTSFX->m_vGlobal._43 = pItem->m_pSFX->m_vPOS.z;
 
-			if(pItem->m_pSFX->m_nPivotID)
+			if(pItem->m_pSFX->m_nPivotID && m_pBone && m_OBJ.m_pOBJ &&
+				UINT(pItem->m_pSFX->m_nPivotID) < m_OBJ.m_pOBJ->m_bPivotCount)
 				pTSFX->m_vGlobal *= m_pBone[pItem->m_pSFX->m_nPivotID];
 			else
 				pTSFX->m_vGlobal *= m_vPosition;

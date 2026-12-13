@@ -12,8 +12,6 @@ target_include_directories(TChart
         "${TCLIENT_LIB_OWN}/TProtocol/Include"
 )
 target_link_libraries(TChart
-    PUBLIC
-        tclient_dxsdk
     PRIVATE
         tclient_options
 )

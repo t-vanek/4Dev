@@ -11,6 +11,9 @@ struct TWorldFrame
 	LONGLONG terrainCheck = 0, terrainSelection = 0, terrainIndices = 0, terrainTextures = 0;
 	LONGLONG game = 0, ui = 0, upload = 0, panelPrepare = 0;
 	unsigned terrainBlocks = 0;
+	unsigned poses = 0, missingPoses = 0, palettes = 0, paletteRows = 0, rigidActorDraws = 0;
+	unsigned playerDraws = 0, mountedFrames = 0;
+	const void* playerInColorPass = nullptr;
 };
 
 struct TWorldCapture

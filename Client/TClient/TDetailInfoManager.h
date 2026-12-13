@@ -123,7 +123,7 @@ public:
 	static ITDetailInfoPtr NewTournamentPlayerInst(
 		CString strTitle,
 		CString strText,
-		int nLine,
+		DWORD_PTR matchKey,
 		const CRect& rc = CRect(0,0,0,0) );
 
 	static ITDetailInfoPtr NewMissionInst(

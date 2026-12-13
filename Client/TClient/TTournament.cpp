@@ -1158,10 +1158,10 @@ void CTTournament::OnNotify( DWORD from, WORD msg, LPVOID param )
 
 			if( nCur != -1 )
 			{
-				DWORD dwITEM = m_pMATCHLIST->GetItemData( nCur, 0 );
-				if( dwITEM != (DWORD)(-1) )
+				const DWORD_PTR dwITEM = m_pMATCHLIST->GetItemData( nCur, 0 );
+				if( dwITEM && dwITEM != static_cast<DWORD_PTR>(-1) )
 				{
-					TMATCH* pMATCH = (TMATCH*) m_pMATCHLIST->GetItemData( nCur, 0 );
+					TMATCH* pMATCH = reinterpret_cast<TMATCH*>(dwITEM);
 					OnSelectMatch( pMATCH );
 					m_nPrevSelectedMatch = nCur;
 				}
@@ -1668,7 +1668,7 @@ ITDetailInfoPtr CTTournament::GetTInfoKey(const CPoint& point)
 						return CTDetailInfoManager::NewTournamentPlayerInst(
 							strText,
 							"",
-							(int)(DWORD_PTR) pTMATCH,
+							reinterpret_cast<DWORD_PTR>(pTMATCH),
 							rc );
 					}
 				}

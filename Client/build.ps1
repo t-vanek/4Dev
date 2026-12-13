@@ -1,13 +1,8 @@
-# Builds the client with CMake + Ninja inside a Visual Studio developer shell of the preset's
-# architecture (x86, or x64 for the *-x64 presets).
-#   .\Client\build.ps1 -Preset clang-x64          # 64-bit clang-cl build into build\clang-x64\bin\
-#   .\Client\build.ps1                  # Release x64, SDL3 + bgfx, no D3D9
-#   .\Client\build.ps1 -Deploy          # stage in Game\x64; keep Game\TClient.exe for x86
-#   .\Client\build.ps1 -Preset msvc-x86 -Deploy   # also copies TClient.exe into Game\
-#   .\Client\build.ps1 -Preset clang-x86          # clang-cl build into build\clang-x86\bin\
-#   .\Client\build.ps1 -Preset clang-x64 -KeepGoing   # builds every file it can: all the errors
+# Build the x64 SDL3 + bgfx client in a Visual Studio developer shell.
+# Use -Deploy to verify and copy the executable to Game\x64.
 param(
-    [string]$Preset = "clang-nod3d9-x64",
+    [ValidateSet('clang-x64', 'msvc-x64')]
+    [string]$Preset = "clang-x64",
     [switch]$Deploy,
     [switch]$Clean,
     [switch]$KeepGoing
@@ -20,10 +15,9 @@ if (-not $vs) { throw "Visual Studio with the C++ x86/x64 tools was not found." 
 
 # Enter the developer environment of the target (cl, rc, link, INCLUDE/LIB with ATL, cmake, ninja).
 # VsDevCmd itself calls vswhere, so it must be on PATH.
-$arch = if ($Preset -like "*-x64") { "amd64" } else { "x86" }
 $env:PATH = "$(Split-Path $vswhere);$env:PATH"
 Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$arch -host_arch=x64" | Out-Null
+Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=amd64 -host_arch=x64" | Out-Null
 # clang-cl / lld-link for the clang presets (64-bit host tools; the preset names the target).
 $llvm = "$vs\VC\Tools\Llvm\x64\bin"
 if (Test-Path $llvm) { $env:PATH = "$llvm;$env:PATH" }

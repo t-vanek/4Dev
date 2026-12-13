@@ -883,7 +883,8 @@ void CTClientMAP::LoadMAPOBJ( CD3DDevice *pDevice,
 
 							m_vBIGOBJ[m_pMAP->m_bUNIT[i]].m_wCount++;
 							pINST->ReleaseData();
-							pINST->m_bZWrite = bOBJType == (bOBJType == OT_WATER || bOBJType == OT_LAVA) ? FALSE : TRUE;
+							// Solid scenery (OT_NONE) occludes its own interior. Reset on pool reuse.
+							pINST->m_bZWrite = bOBJType != OT_WATER && bOBJType != OT_LAVA;
 
 							pINST->InitOBJ( pDevice, (*itOBJ).second);
 							pINST->m_bCollisionType = pINST->GetAttrINT(ID_COLLISION_TYPE);

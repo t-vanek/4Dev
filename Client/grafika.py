@@ -30,8 +30,10 @@ def report(prefix):
     last_world = False
     start = end = None
     failures = skipped = 0
+    actor_frames = mounted = rider_missing = duplicates = no_pose = 0
+    poses = palettes = matrices = rigid = 0
     with file.open(encoding="ascii") as f:
-        for row in csv.DictReader(f):
+        for row in csv.DictReader(line for line in f if line.endswith("\n")):
             if None in row.values() or None in row:
                 continue
             world = row["world"] == "1"
@@ -50,6 +52,18 @@ def report(prefix):
                 continue
             if dt <= 0:
                 continue
+            if "player_draws" in row:
+                actor_frames += 1
+                draws = int(row["player_draws"])
+                riding = row["mounted"] == "1"
+                mounted += riding
+                rider_missing += riding and draws == 0
+                duplicates += draws > 1
+                no_pose += int(row["missing_poses"]) > 0
+                poses += int(row["poses"])
+                palettes += int(row["palettes"])
+                matrices += int(row["palette_matrices"])
+                rigid += int(row["rigid_actor_draws"])
             if int(row["terrain_blocks"]) > 0:
                 if start is None:
                     start = len(times)
@@ -66,6 +80,15 @@ def report(prefix):
         result.append(describe("Od první do poslední změny terénu včetně zastávek", moving))
     result.append(describe("Jen snímky s přestavbou terénu", terrain))
     result.append(f"Chyby nahrání textur {failures}, vynechaná vykreslení {skipped}.")
+    if actor_frames:
+        result.append(f"Opakované vykreslení hráče v barevném průchodu v {duplicates} z {actor_frames} snímků.")
+        if mounted:
+            result.append(f"Jízda v {mounted} snímcích, z toho bez vykreslení jezdce {rider_missing}.")
+        else:
+            result.append("Jízda nebyla zaznamenána.")
+        result.append(f"Model s kostrou bez platné animace nebo vazby v {no_pose} snímcích. Zahrnuje i objekty na mapě.")
+        result.append(f"Průměr na snímek — výpočty pózy {poses/actor_frames:.1f}, sady matic {palettes/actor_frames:.1f}, "
+                      f"matice v sadách {matrices/actor_frames:.1f}, vykreslení pevných částí postav {rigid/actor_frames:.1f}.")
     samples = []
     if passes.exists():
         with passes.open(encoding="ascii") as f:
@@ -82,7 +105,7 @@ def report(prefix):
         if "outdoor_fog_draws" in samples[0]:
             effects.append(("outdoor_fog_draws", "Upravená mlha na venkovních površích"))
         if "actor_casters" in samples[0]:
-            effects.append(("actor_casters", "Části modelů s kostrou ve stínových mapách"))
+            effects.append(("actor_casters", "Části postav a modelů s kostrou ve stínových mapách"))
         if "wind_casters" in samples[0]:
             effects.append(("wind_casters", "Vegetace s větrem ve stínových mapách"))
         for column, title in effects:

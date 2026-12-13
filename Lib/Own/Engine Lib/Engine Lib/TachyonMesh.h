@@ -12,12 +12,10 @@ public:
 	static MAPINDEXEDMESH m_mapVB;
 	static VECTORFILEVB m_vFILEVB;
 
-	static DWORD m_dwCurrentVB;
 	static DWORD m_dwMaxVB;
 	static FLOAT m_fLevelFactor;
 	static BYTE m_bSoftwareVP;
 	static BYTE m_bCurSWVP;
-	static BYTE m_bGPUSkin;	// TRUE while a hardware (vertex-shader) skinned draw is active
 	static BYTE m_gZEnable;
 	static BYTE m_gZWriteable;
 

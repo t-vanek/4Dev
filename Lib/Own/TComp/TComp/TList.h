@@ -65,7 +65,7 @@ public:
 	INT GetCurSelIndex() { return m_nCurSel; }
 
 	TListItem* GetHitItem(const CPoint& pt, INT* outColumnIndex = NULL);
-	DWORD GetHitItemData(const CPoint& pt);
+	DWORD_PTR GetHitItemData(const CPoint& pt);
 
 	BYTE HitItemArea(CPoint point);
 

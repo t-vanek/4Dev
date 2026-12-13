@@ -1,15 +1,10 @@
-// TD3D9Types.h: the DirectX 9 declarations the engine uses, for builds without the DirectX SDK
-// (TCLIENT_NO_D3D9: bgfx only, as on Linux). The macros, enums and structs are those of the June
+// Local render types. Values and layouts retain compatibility with the June
 // 2010 SDK's d3d9types.h, d3d9caps.h, d3d9.h, d3dx9.h and d3dx9tex.h, taken from them with the
 // same names, values and layouts; only what the engine uses is here. The few interfaces at the
 // end are the render layer's own objects, not COM ones.
 //////////////////////////////////////////////////////////////////////
 
 #pragma once
-
-#ifndef TCLIENT_NO_D3D9
-#error TD3D9Types.h stands in for the DirectX SDK headers only in TCLIENT_NO_D3D9 builds.
-#endif
 
 #define D3DVECTOR_DEFINED
 #define D3DCOLORVALUE_DEFINED

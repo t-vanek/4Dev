@@ -45,7 +45,13 @@ public static class LauncherConfig
         int prt = ParseInt(Coalesce(port, Get(l, "port"), null), 0);
         if (prt == 0) prt = DefaultPatchPort;
         uint ver = (uint)ParseInt(Coalesce(version, Get(l, "version"), null), 0);
-        string ex = Coalesce(exe, Get(l, "exe"), "TClient.exe");
+        // Old installs explicitly named the executable in the data directory.
+        string defaultExe = OperatingSystem.IsWindows() ? Path.Combine("x64", "TClient.exe") : "TClient";
+        string ex = Coalesce(exe, Get(l, "exe"), defaultExe);
+        if (OperatingSystem.IsWindows() && string.IsNullOrWhiteSpace(exe) &&
+            Path.GetFullPath(Path.Combine(gdir, ex)).Equals(
+                Path.GetFullPath(Path.Combine(gdir, "TClient.exe")), StringComparison.OrdinalIgnoreCase))
+            ex = defaultExe;
 
         // News/home URLs: config.ini [Launcher] homeurl/newsurl → url.txt (line 1 = homepage, line 3 = notice,
         // as the C++ ReadURLFile) → the launcher's built-in defaults.

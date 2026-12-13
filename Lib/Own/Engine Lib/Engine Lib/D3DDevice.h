@@ -89,14 +89,12 @@ typedef struct tagGAMEOPTION
 {
 	DWORD m_dwPresentationInterval;
 	DWORD m_dwSwapEffect;
-	DWORD m_dwBehavior;
 	DWORD m_dwScreenX;
 	DWORD m_dwScreenY;
 
 	BYTE m_bWindowedMode;
 	BYTE m_bUseSHADER;
 	BYTE m_bAniso;					// anisotropic texture filtering on world surfaces
-	BYTE m_bBGFX;					// draw with the bgfx backend of the render layer (Settings/Renderer)
 
 	TEXTURE_DETAIL_LEVEL m_nTextureDetail;
 
@@ -104,14 +102,12 @@ typedef struct tagGAMEOPTION
 	{
 		m_dwPresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
 		m_dwSwapEffect = D3DSWAPEFFECT_COPY;
-		m_dwBehavior = D3DCREATE_MIXED_VERTEXPROCESSING;
 		m_dwScreenX = 1024;
 		m_dwScreenY = 768;
 
 		m_bWindowedMode = TRUE;
 		m_bUseSHADER = TRUE;
 		m_bAniso = TRUE;
-		m_bBGFX = FALSE;
 
 		m_nTextureDetail = TEXTURE_DETAIL_COUNT;
 	}
@@ -121,19 +117,11 @@ typedef struct tagGAMEOPTION
 class CD3DDevice
 {
 protected:
-	D3DFORMAT GetBestZFormat(
-		UINT nAdapter,
-		D3DDEVTYPE nType,
-		D3DFORMAT nFormat);
-
-	// The desktop's mode and the display's modes: from Direct3D 9, or without it from SDL.
+	// Desktop and display modes from SDL.
 	BOOL GetDesktopMode( D3DDISPLAYMODE *pMODE);
 	void GetDisplayModes( D3DFORMAT nFormat, std::vector<D3DDISPLAYMODE>& vMODES);
-	void ReleaseD3D9();
 
-#ifdef TCLIENT_NO_D3D9
 	static void GetDefaultCaps( D3DCAPS9 *pCaps);
-#endif
 
 	void InitBACK( D3DDISPLAYMODE *pMODE);
 	void ReleaseBACK();
@@ -187,30 +175,12 @@ public:
 	static DWORD ScaleAmbient( DWORD dwAmbient);	// scale the RGB of an ambient color by m_fAmbientScale
 
 	LPTRENDERDEVICE m_pDevice;
-#ifndef TCLIENT_NO_D3D9
-	LPDIRECT3D9 m_pD3D;
-#endif
 
 	LPDIRECT3DVERTEXSHADER9 m_pVertexShader[VS_COUNT];
 	LPDIRECT3DPIXELSHADER9 m_pPixelShader[PS_COUNT];
 	LPDIRECT3DVERTEXDECLARATION9 m_pDECL[VS_COUNT];
 
-	// GPU skinning (ported from 4retro): bones uploaded to a float texture and read
-	// in a vs_3_0 shader via vertex-texture-fetch, so skinning runs in hardware
-	// instead of the legacy software-VP constant-palette path. m_bGPUSkinReady is
-	// TRUE only when all three were created successfully.
-	static const int BONES_RING = 64;	// cycle bones textures per object to avoid per-frame lock stalls
-	LPDIRECT3DVERTEXSHADER9 m_pSkinnedVS;
-	LPDIRECT3DVERTEXDECLARATION9 m_pSkinnedDECL;
-	LPTTEXTURE m_pBonesTexture[BONES_RING];
-	DWORD m_dwBonesIndex;
-	BYTE m_bGPUSkinReady;
-
-	CString m_strResourceType;
 	BYTE m_bEnableSHADER;
-
-	DWORD m_dwVertexShader[VS_COUNT];
-	DWORD m_dwPixelShader[PS_COUNT];
 
 	WORD m_vConstantVS[VC_COUNT];
 	WORD m_vConstantPS[PC_COUNT];

@@ -100,12 +100,11 @@ static void TraceTeleportState(const char* stage, CTClientChar* character, BYTE 
 #include "GuildSkillsDlg.h"
 #include "ArenaRanking.h"
 
-static BYTE IntroFlagForInitialEntry(BYTE pending, BYTE country, WORD mapID)
+static BYTE IntroFlagForInitialEntry(BYTE startAct, WORD mapID)
 {
-	// Playable Gor training starts on map 0. Do not carry its first-entry latch
-	// into an ordinary portal: that would start the legacy Biseira camera scene.
-	// Tutorial entry and a later country change keep their own intro lifecycle.
-	return pending == 1 && country == TCONTRY_PEACE && mapID == 0 ? FALSE : pending;
+	// CHARINFO can carry an old StartAct on every world entry. Only the
+	// tutorial needs to defer its intro until the player leaves that map.
+	return mapID == TUTORIAL_MAPID ? startAct : FALSE;
 }
 
 bool _SortMATCH( const LPTMATCH& a, const LPTMATCH& b )
@@ -763,7 +762,9 @@ int CTClientGame::OnCS_CHARINFO_ACK(CTachyonSession *pSession, CPacket *pPacket)
 	m_pCtrlHost = m_pMainChar;
 
 	m_bFirstConnect = IntroFlagForInitialEntry(
-		m_bFirstConnect, m_pMainChar->m_bContryID, m_vMAP.m_wMapID);
+		m_bFirstConnect, m_vMAP.m_wMapID);
+	TraceTeleportState(m_bFirstConnect ? "ENTRY_TUTORIAL" : "ENTRY_NO_INTRO",
+		m_pMainChar, m_bGHOST, m_vMAP.m_wMapID);
 
 	if(m_bFirstConnect)
 	{
@@ -8199,6 +8200,9 @@ int CTClientGame::OnCS_TELEPORT_ACK( CTachyonSession *pSession, CPacket *pPacket
 	{
 		if( pTOBJ == m_pMainChar )
 		{
+			// A rejected country transfer must not arm the next ordinary portal.
+			if(m_vMAP.m_wMapID != TUTORIAL_MAPID)
+				m_bFirstConnect = FALSE;
 			ReleaseMoveType();
 
 			m_bTELEPORT = FALSE;
@@ -8314,8 +8318,6 @@ int CTClientGame::OnCS_TELEPORT_ACK( CTachyonSession *pSession, CPacket *pPacket
 			m_vMAP.FixTOBJHeight(pTOBJ);
 			pTOBJ->m_fJumpHeight = pTOBJ->m_vWorld._42;
 			pTOBJ->m_fFallHeight = pTOBJ->m_vWorld._42;
-
-			DoEventFirstConnect();
 		}
 		else if( pTOBJ == m_pMainChar )
 		{
@@ -8444,8 +8446,16 @@ int CTClientGame::OnCS_TELEPORT_ACK( CTachyonSession *pSession, CPacket *pPacket
 
 				DisableUI(TFRAME_TOURNAMENT_RESULT);
 			}
+		}
 
-			DoEventFirstConnect();
+		// Both kinds of transfer converge here. Pets and summons must never
+		// consume the player's pending tutorial or country transition.
+		if(pTOBJ == m_pMainChar)
+		{
+			if(m_vMAP.m_wMapID != TUTORIAL_MAPID)
+				DoEventFirstConnect();
+			TraceTeleportState(m_vTSCENE_PLAYER.IsRunning() ? "TELEPORT_SCENE" : "TELEPORT_NO_SCENE",
+				m_pMainChar, m_bGHOST, m_vMAP.m_wMapID);
 		}
 
 		switch(bObjType)
@@ -14285,7 +14295,7 @@ int CTClientGame::OnCS_CHANGECHARBASE_ACK( CTachyonSession *pSession, CPacket *p
 					ResetPlayerINFO(FALSE);
 					ResetCharInfoUI();
 
-					if( m_vTSCENE_PLAYER.m_bPrevCountry == TCONTRY_PEACE ||
+					if( (m_vTSCENE_PLAYER.m_bPrevCountry == TCONTRY_PEACE && bCountry != TCONTRY_PEACE) ||
                         ((m_vTSCENE_PLAYER.m_bPrevCountry == TCONTRY_D || m_vTSCENE_PLAYER.m_bPrevCountry == TCONTRY_C) && m_pMainChar->m_bContryID == TCONTRY_B) )
 					{
 						m_bFirstConnect = TRUE;

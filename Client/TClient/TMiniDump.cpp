@@ -11,27 +11,6 @@
 #define WINDOW_TITLE	"TDUMP"
 #define WINDOW_CALSS	"DUMP"
 
-enum BSUMDRET
-{
-	eDUMP_SUCCEEDED ,
-	eDBGHELP_NOT_FOUND ,
-	eDBGHELP_MISSING_EXPORTS ,
-	eBAD_PARAM ,
-	eOPEN_DUMP_FAILED ,
-	eMINIDUMPWRITEDUMP_FAILED ,
-	eGETTHREADCONTEXT_FAILED ,
-	eREADPROCMEM_FAILED ,
-	eINVALID_ERROR 
-};
-
-BOOL CalculateBeginningOfCallInstruction ( UINT_PTR & dwRetAddr );
-
-#ifndef _WIN64
-BSUMDRET OnMemoryDump();
-#endif
-
-extern "C" void * _ReturnAddress ( void ) ;
-
 MINIDUMP_TYPE	g_eDumpType = MiniDumpNormal;
 std::string		g_strUserData = "tttttt";
 std::string		g_strLogID;
@@ -117,12 +96,12 @@ INT_PTR CALLBACK ErrorDlgProc(HWND hDlg,UINT iMessage,WPARAM wParam,LPARAM lPara
 	return FALSE;
 }
 
-BOOL CALLBACK EnumerateLoadedModulesProc(PCSTR ModuleName, DWORD_PTR ModuleBase, ULONG ModuleSize, PVOID UserContext)
+BOOL CALLBACK EnumerateLoadedModulesProc(PCSTR ModuleName, DWORD64 ModuleBase, ULONG ModuleSize, PVOID UserContext)
 {
-	DWORD offset = *((DWORD*)UserContext);
+	const DWORD64 offset = *static_cast<const DWORD64*>(UserContext);
 
 	CString strTEMP;
-	if (offset >= ModuleBase && offset <= ModuleBase + ModuleSize )
+	if (offset >= ModuleBase && offset - ModuleBase < ModuleSize )
 	{
 		strTEMP.Format("%s", ModuleName);
 		g_strEnumMod += strTEMP;
@@ -223,7 +202,7 @@ LONG WINAPI CTMiniDump::TopLevelExceptionFilter(_EXCEPTION_POINTERS *pException)
 	if( GetExceptionDetail(pException, strErrInfo, strFirstStack) )
 		strSubject.Format("[%.4u][%s] %s\n\n", DWORD(TBUILD_NUMBER), (LPCTSTR)strFirstStack, szFilename);
 	else
-		strSubject.Format("[%.4u][0x00000000] %s\n\n", DWORD(TBUILD_NUMBER), szFilename);
+		strSubject.Format("[%.4u][0x0000000000000000] %s\n\n", DWORD(TBUILD_NUMBER), szFilename);
 
 	strMailMsg += strSubject + strErrInfo + g_strInfoMsg;
 
@@ -293,7 +272,7 @@ BOOL CTMiniDump::GetExceptionDetail(_EXCEPTION_POINTERS* pExceptionInfo, CString
 		strTEMP.Format("Module Name: %s\n", module_name);
 		outResult += strTEMP;
 
-		strTEMP.Format("Module Time: 0x%08x - %s\n", module_time, ctime(&module_time));
+		strTEMP.Format("Module Time: 0x%08x - %s\n", static_cast<unsigned>(module_time), ctime(&module_time));
 		outResult += strTEMP;
 		
 		strTEMP.Format("Exception Type: 0x%08x\n", pExceptionInfo->ExceptionRecord->ExceptionCode);
@@ -306,67 +285,44 @@ BOOL CTMiniDump::GetExceptionDetail(_EXCEPTION_POINTERS* pExceptionInfo, CString
 		outResult += "Register\n";
 		outResult += "------------------------------------\n";
 
-		CONTEXT&	context		= *pExceptionInfo->ContextRecord;
+		CONTEXT context		= *pExceptionInfo->ContextRecord;
 
-#ifdef _WIN64
-		strTEMP.Format("rax: 0x%08x\trbx: 0x%08x\n", context.Rax, context.Rbx);
-		outResult += strTEMP;
-
-		strTEMP.Format("rcx: 0x%08x\trdx: 0x%08x\n", context.Rcx, context.Rdx);
+		strTEMP.Format("rax: 0x%016llx\trbx: 0x%016llx\n", context.Rax, context.Rbx);
 		outResult += strTEMP;
 
-		strTEMP.Format("rsi: 0x%08x\trdi: 0x%08x\n", context.Rsi, context.Rdi);
+		strTEMP.Format("rcx: 0x%016llx\trdx: 0x%016llx\n", context.Rcx, context.Rdx);
 		outResult += strTEMP;
 
-		strTEMP.Format("rbp: 0x%08x\trsp: 0x%08x\n\n", context.Rbp, context.Rsp);
-		outResult += strTEMP;
-#else
-		strTEMP.Format("eax: 0x%08x\tebx: 0x%08x\n", context.Eax, context.Ebx);
+		strTEMP.Format("rsi: 0x%016llx\trdi: 0x%016llx\n", context.Rsi, context.Rdi);
 		outResult += strTEMP;
 
-		strTEMP.Format("ecx: 0x%08x\tedx: 0x%08x\n", context.Ecx, context.Edx);
+		strTEMP.Format("rbp: 0x%016llx\trsp: 0x%016llx\n\n", context.Rbp, context.Rsp);
 		outResult += strTEMP;
-
-		strTEMP.Format("esi: 0x%08x\tedi: 0x%08x\n", context.Esi, context.Edi);
-		outResult += strTEMP;
-
-		strTEMP.Format("ebp: 0x%08x\tesp: 0x%08x\n\n", context.Ebp, context.Esp);
-		outResult += strTEMP;
-#endif
 		outResult += "====================================\n";
 		outResult += "Call Stack\n";
 		outResult += "------------------------------------\n";
 
-		STACKFRAME stackFrame = {0,};
+		STACKFRAME64 stackFrame = {0,};
 
-#ifdef _WIN64
 		stackFrame.AddrPC.Offset	= context.Rip;
 		stackFrame.AddrPC.Mode		= AddrModeFlat;
 		stackFrame.AddrStack.Offset	= context.Rsp;
 		stackFrame.AddrStack.Mode	= AddrModeFlat;
 		stackFrame.AddrFrame.Offset	= context.Rbp;
 		stackFrame.AddrFrame.Mode	= AddrModeFlat;
-#else
-		stackFrame.AddrPC.Offset = context.Eip;
-		stackFrame.AddrPC.Mode = AddrModeFlat;
-		stackFrame.AddrStack.Offset = context.Esp;
-		stackFrame.AddrStack.Mode = AddrModeFlat;
-		stackFrame.AddrFrame.Offset = context.Ebp;
-		stackFrame.AddrFrame.Mode = AddrModeFlat;
-#endif
 
 		for (int i=0; i < 512 && stackFrame.AddrPC.Offset; ++i) 
 		{ 
-			if (StackWalk(IMAGE_FILE_MACHINE_I386, hProcess, hThread, &stackFrame, &context, NULL, NULL, NULL, NULL) != FALSE)
+			if (StackWalk64(IMAGE_FILE_MACHINE_AMD64, hProcess, hThread, &stackFrame, &context, NULL, NULL, NULL, NULL) != FALSE)
 			{
-				strTEMP.Format("0x%08x", stackFrame.AddrPC.Offset);
+				strTEMP.Format("0x%016llx", stackFrame.AddrPC.Offset);
 				outResult += strTEMP + "\t";
 
 				if( outFirstStack.IsEmpty() )
 					outFirstStack = strTEMP;
 		
 				g_strEnumMod.Empty();
-				EnumerateLoadedModules(hProcess, EnumerateLoadedModulesProc, &stackFrame.AddrPC.Offset);
+				EnumerateLoadedModules64(hProcess, EnumerateLoadedModulesProc, &stackFrame.AddrPC.Offset);
 				outResult += g_strEnumMod + "\n";
 			} 
 			else
@@ -375,28 +331,6 @@ BOOL CTMiniDump::GetExceptionDetail(_EXCEPTION_POINTERS* pExceptionInfo, CString
 	 
 		outResult += "\n";
 
-		//outResult += "====================================\n";
-		//outResult += "Memory\n";
-		//outResult += "------------------------------------\n";
-
-		//BYTE* stack = (BYTE*)(context.Esp);
-		//strTEMP.Format("< %08x - %08x >\n", context.Esp, context.Esp+1024);
-		//outResult += strTEMP;
-
-		//for(auto i=0; i<16; ++i)
-		//{
-		//	strTEMP.Format("%08X : ", context.Esp+i*16);
-		//	outResult += strTEMP;
-
-		//	for(int j=0; j<16; ++j) 
-		//	{
-		//		strTEMP.Format("%02X ", stack[i*16+j]);
-		//		outResult += strTEMP;
-		//	}
-
-		//	outResult += "\n";
-		//}
-		
 		//outResult += "\n";
 	}
 	catch(...)
@@ -482,233 +416,5 @@ char* CTMiniDump::GetFaultReason(_EXCEPTION_POINTERS* pExPtrs)
 
 	return "Unknown";
 }
-
-void CTMiniDump::SnapMemoryDump()
-{
-	/*
-	// http://windowssdk.msdn.microsoft.com/en-us/library/ms680519.aspx
-	typedef enum _MINIDUMP_TYPE {
-	MiniDumpNormal                         = 0x0000,	// 모든 쓰레드의 현재의 스택값만 저장
-	MiniDumpWithDataSegs                   = 0x0001,	// 로드된 모튤의 데이타영역 저장
-	MiniDumpWithFullMemory                 = 0x0002,	// 프로세서의 메모리 전체를 덤프
-	MiniDumpWithHandleData                 = 0x0004,
-	MiniDumpFilterMemory                   = 0x0008,
-	MiniDumpScanMemory                     = 0x0010,
-	MiniDumpWithUnloadedModules            = 0x0020,
-	MiniDumpWithIndirectlyReferencedMemory = 0x0040,
-	MiniDumpFilterModulePaths              = 0x0080,
-	MiniDumpWithProcessThreadData          = 0x0100,
-	MiniDumpWithPrivateReadWriteMemory     = 0x0200,
-	} MINIDUMP_TYPE;
-	*/
-#if !defined(_WIN64) && !defined(__clang__)	// OnMemoryDump is MSVC x86 inline asm
-	MINIDUMP_TYPE ePreDumpType = g_eDumpType;
-	g_eDumpType = MiniDumpWithFullMemory;
-	g_bSaveMessage = FALSE;
-	Sleep(1000);
-	OnMemoryDump();
-	Sleep(1000);
-	g_bSaveMessage = TRUE;
-	g_eDumpType = ePreDumpType;
-#endif
-}
-
-#ifdef _WIN64
-#define SNAPPROLOG(Cntx)                                                   \
-	__asm push  RBP														   \
-	__asm mov   RBP , RSP												   \
-	__asm sub   RSP , __LOCAL_SIZE										   \
-	__asm mov   Cntx.Rax , RAX                                             \
-	__asm mov   Cntx.Rbx , RBX                                             \
-	__asm mov   Cntx.Rcx , RCX                                             \
-	__asm mov   Cntx.Rdx , RDX                                             \
-	__asm mov   Cntx.Rdi , RDI                                             \
-	__asm mov   Cntx.Rsi , RSI                                             \
-	__asm xor   RAX , RAX                                                  \
-	__asm mov   AX , GS                                                    \
-	__asm mov   Cntx.SegGs , RAX                                           \
-	__asm mov   AX , FS                                                    \
-	__asm mov   Cntx.SegFs , RAX                                           \
-	__asm mov   AX , ES                                                    \
-	__asm mov   Cntx.SegEs , RAX                                           \
-	__asm mov   AX , DS                                                    \
-	__asm mov   Cntx.SegDs , RAX                                           \
-	__asm mov   AX , CS                                                    \
-	__asm mov   Cntx.SegCs , RAX                                           \
-	__asm mov   AX , SS                                                    \
-	__asm mov   Cntx.SegSs , RAX                                           \
-	__asm mov  RAX , DWORD64 PTR [RBP]									   \
-	__asm mov  Cntx.Rbp , RAX                                              \
-	__asm mov  RAX , RBP                                                   \
-	__asm add  RAX , 8                                                     \
-	__asm mov  Cntx.Rsp , RAX                                              \
-	__asm push RSI                                                         \
-	__asm push RDI                                                         \
-	__asm push RBX                                                         \
-	__asm push RCX                                                         \
-	__asm push RDX
-
-#define SNAPEPILOG(eRetVal)                                                \
-	__asm pop     RDX											           \
-	__asm pop     RCX                                                      \
-	__asm pop     RBX                                                      \
-	__asm pop     RDI                                                      \
-	__asm pop     RSI                                                      \
-	__asm mov     RAX , eRetVal									           \
-	__asm mov     RSP , RBP												   \
-	__asm pop     RBP											           \
-	__asm ret                     
-
-#define COPYKEYCONTEXTREGISTERS(stFinalCtx,stInitialCtx)               \
-	stFinalCtx.Rax   = stInitialCtx.Rax   ;                                \
-	stFinalCtx.Rbx   = stInitialCtx.Rbx   ;                                \
-	stFinalCtx.Rcx   = stInitialCtx.Rcx   ;                                \
-	stFinalCtx.Rdx   = stInitialCtx.Rdx   ;                                \
-	stFinalCtx.Rdi   = stInitialCtx.Rdi   ;                                \
-	stFinalCtx.Rsi   = stInitialCtx.Rsi   ;                                \
-	stFinalCtx.SegGs = stInitialCtx.SegGs ;                                \
-	stFinalCtx.SegFs = stInitialCtx.SegFs ;                                \
-	stFinalCtx.SegEs = stInitialCtx.SegEs ;                                \
-	stFinalCtx.SegDs = stInitialCtx.SegDs ;                                \
-	stFinalCtx.SegCs = stInitialCtx.SegCs ;                                \
-	stFinalCtx.SegSs = stInitialCtx.SegSs ;                                \
-	stFinalCtx.Rbp   = stInitialCtx.Rbp
-#else
-#define SNAPPROLOG(Cntx)                                                   \
-	__asm push  EBP														   \
-	__asm mov   EBP , ESP												   \
-	__asm sub   ESP , __LOCAL_SIZE										   \
-	__asm mov   Cntx.Eax , EAX                                             \
-	__asm mov   Cntx.Ebx , EBX                                             \
-	__asm mov   Cntx.Ecx , ECX                                             \
-	__asm mov   Cntx.Edx , EDX                                             \
-	__asm mov   Cntx.Edi , EDI                                             \
-	__asm mov   Cntx.Esi , ESI                                             \
-	__asm xor   EAX , EAX                                                  \
-	__asm mov   AX , GS                                                    \
-	__asm mov   Cntx.SegGs , EAX                                           \
-	__asm mov   AX , FS                                                    \
-	__asm mov   Cntx.SegFs , EAX                                           \
-	__asm mov   AX , ES                                                    \
-	__asm mov   Cntx.SegEs , EAX                                           \
-	__asm mov   AX , DS                                                    \
-	__asm mov   Cntx.SegDs , EAX                                           \
-	__asm mov   AX , CS                                                    \
-	__asm mov   Cntx.SegCs , EAX                                           \
-	__asm mov   AX , SS                                                    \
-	__asm mov   Cntx.SegSs , EAX                                           \
-	__asm mov  EAX , DWORD PTR [EBP]                                       \
-	__asm mov  Cntx.Ebp , EAX                                              \
-	__asm mov  EAX , EBP                                                   \
-	__asm add  EAX , 8                                                     \
-	__asm mov  Cntx.Esp , EAX                                              \
-	__asm push ESI                                                         \
-	__asm push EDI                                                         \
-	__asm push EBX                                                         \
-	__asm push ECX                                                         \
-	__asm push EDX
-
-#define SNAPEPILOG(eRetVal)                                                \
-	__asm pop     EDX											           \
-	__asm pop     ECX                                                      \
-	__asm pop     EBX                                                      \
-	__asm pop     EDI                                                      \
-	__asm pop     ESI                                                      \
-	__asm mov     EAX , eRetVal									           \
-	__asm mov     ESP , EBP												   \
-	__asm pop     EBP											           \
-	__asm ret                     
-
-#define COPYKEYCONTEXTREGISTERS(stFinalCtx,stInitialCtx)               \
-	stFinalCtx.Eax   = stInitialCtx.Eax   ;                                \
-	stFinalCtx.Ebx   = stInitialCtx.Ebx   ;                                \
-	stFinalCtx.Ecx   = stInitialCtx.Ecx   ;                                \
-	stFinalCtx.Edx   = stInitialCtx.Edx   ;                                \
-	stFinalCtx.Edi   = stInitialCtx.Edi   ;                                \
-	stFinalCtx.Esi   = stInitialCtx.Esi   ;                                \
-	stFinalCtx.SegGs = stInitialCtx.SegGs ;                                \
-	stFinalCtx.SegFs = stInitialCtx.SegFs ;                                \
-	stFinalCtx.SegEs = stInitialCtx.SegEs ;                                \
-	stFinalCtx.SegDs = stInitialCtx.SegDs ;                                \
-	stFinalCtx.SegCs = stInitialCtx.SegCs ;                                \
-	stFinalCtx.SegSs = stInitialCtx.SegSs ;                                \
-	stFinalCtx.Ebp   = stInitialCtx.Ebp
-#endif
-
-#define k_CALLNEARBACK  5
-#define k_CALLFARBACK   6
-
-BOOL CalculateBeginningOfCallInstruction ( UINT_PTR & dwRetAddr )
-{
-	BOOL bRet = TRUE ;
-
-	__try
-	{
-		BYTE * pBytes = (BYTE*)dwRetAddr ;
-
-		if ( 0xE8 == *(pBytes - k_CALLNEARBACK) )
-		{
-			dwRetAddr -= k_CALLNEARBACK ;
-		}
-		else if ( 0xFF == *(pBytes - k_CALLFARBACK) )
-		{
-			dwRetAddr -= k_CALLFARBACK ;
-		}
-		else
-		{
-			bRet = FALSE ;
-		}
-	}
-	__except ( EXCEPTION_EXECUTE_HANDLER )
-	{
-		bRet = FALSE ;
-	}
-	return ( bRet ) ;
-}
-
-#if !defined(_WIN64) && !defined(__clang__)	// naked function with __LOCAL_SIZE: MSVC only
-BSUMDRET __declspec ( naked ) OnMemoryDump()
-{
-	_EXCEPTION_POINTERS sDumpInfo;
-
-	CONTEXT stInitialCtx ;
-	CONTEXT stFinalCtx ;
-
-	BSUMDRET    eRet ;
-	BOOL        bRetVal ;
-
-	eRet = eDUMP_SUCCEEDED ;
-
-	SNAPPROLOG ( stInitialCtx ) ;
-
-	ZeroMemory ( &stFinalCtx , sizeof ( CONTEXT ) ) ;
-
-	stFinalCtx.ContextFlags = CONTEXT_ALL;
-
-	bRetVal = GetThreadContext ( GetCurrentThread ( ) ,&stFinalCtx);
-	if ( TRUE == bRetVal )
-	{
-		COPYKEYCONTEXTREGISTERS ( stFinalCtx , stInitialCtx ) ;
-
-		UINT_PTR dwRetAddr = (UINT_PTR)_ReturnAddress() ;
-		bRetVal = CalculateBeginningOfCallInstruction ( dwRetAddr );
-		if ( TRUE == bRetVal )
-		{
-
-			stFinalCtx.Eip = (DWORD)dwRetAddr;
-
-			sDumpInfo.ContextRecord = &stFinalCtx;
-			CTMiniDump::TopLevelExceptionFilter( &sDumpInfo );
-			eRet = eDUMP_SUCCEEDED;
-		}
-		else
-		{
-			eRet = eGETTHREADCONTEXT_FAILED;
-		}
-	}
-
-	SNAPEPILOG(eRet);
-}
-#endif
 
 #endif

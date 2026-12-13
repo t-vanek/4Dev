@@ -202,8 +202,11 @@ void main()
 		{
 			// Unused indices may refer to stale palette entries.
 			if (vWeight[i] == 0.0) continue;
-			vWorld += vWeight[i] * transformPoint( vIndex[i], vPos);
-			vNormal += vWeight[i] * transformNormal( vIndex[i], vNormalIn);
+			// u_tVS[2].z is the number of matrices bound for this draw.
+			// A missing influence follows the root, never the previous actor.
+			int bone = vIndex[i] < int(u_tVS[2].z) ? vIndex[i] : 0;
+			vWorld += vWeight[i] * transformPoint( bone, vPos);
+			vNormal += vWeight[i] * transformNormal( bone, vNormalIn);
 		}
 	}
 #else
@@ -234,8 +237,11 @@ void main()
 
 	// The shadow comparison has its own bias in light space.
 	if (!shadowPass) vClip.z += vDepth.w * vClip.w;
-	vClip.x += vClip.w / vViewport.z;
-	vClip.y -= vClip.w / vViewport.w;
+	if (!shadowPass)
+	{
+		vClip.x += vClip.w / vViewport.z;
+		vClip.y -= vClip.w / vViewport.w;
+	}
 
 	if( vDepth.z > 0.5 )
 		vClip.z = vClip.z * 2.0 - vClip.w;

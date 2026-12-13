@@ -2255,11 +2255,7 @@ LPTTERM CTNewQuestDlg::GetSelTerm()
 
 DWORD CTNewQuestDlg::GetSelTermID()
 {
-	INT nTop = m_pTerm->GetTop();
-	INT nSel = m_pTerm->GetSel();
-	INT idx = m_pTerm->GetItemData( nSel, 0 );
-
-	return idx;
+	return static_cast<DWORD>(m_pTerm->GetItemData(m_pTerm->GetSel(), 0));
 }
 
 CPoint CTNewQuestDlg::GetPosition( FLOAT fPosX,

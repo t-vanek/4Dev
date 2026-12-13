@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Build the whole 4ever solution set (Release|x86) in dependency order.
+    Build the x64 game client, WPF launcher and legacy server/tool solutions in dependency order.
 
 .DESCRIPTION
     Locates MSBuild from the installed VS 2022 Build Tools (via vswhere) and
@@ -10,10 +10,9 @@
         1. Lib\Own\TachyonControl        (standalone UI-control lib)
         2. Servers\TServer.sln           (servers + TNetLib + TProtocol)
         3. Servers\TLogSvr\4SLogServer   (UDP log sink; separate solution)
-        4. Client\TClient.sln            (client + Engine Lib, TChart, TCML, TComp, HwidLib)
-        5. Tools\TCMLParser              (consumes TComp / TCML / Engine Lib)
-        6. Tools\TLauncher (4Story)      (consumes Engine Lib)
-        7. Tools\Happy                   (consumes TProtocol / TNetLib)
+        4. Tools\TCMLParser             (consumes TComp / TCML / Engine Lib)
+        5. Tools\Happy                  (consumes TProtocol / TNetLib)
+        6. scripts\build-client.ps1     (always Release x64, CMake and .NET)
 
     By default it keeps going after a failure and prints a pass/fail summary at
     the end (so you see every broken solution in one run). Use -StopOnError to
@@ -21,13 +20,13 @@
 
     NOT built here (no solution wraps them): Lib\Own\TServerSystem (fork addition,
     not referenced by any .sln). The per-lib solutions under Lib\Own\* are skipped
-    on purpose -- TClient.sln / TServer.sln already build those projects.
+    on purpose -- the solutions and CMake build include their own libraries.
 
 .PARAMETER Configuration
     MSBuild configuration. Default: Release.
 
 .PARAMETER Platform
-    MSBuild platform. Default: x86 (every solution exposes Release|x86).
+    MSBuild platform for legacy servers and tools only. Default: x86.
 
 .PARAMETER Clean
     Use /t:Rebuild (clean + build) instead of /t:Build.
@@ -78,9 +77,7 @@ $solutions = @(
     "Lib\Own\TachyonControl\TachyonControl.sln",
     "Servers\TServer.sln",
     "Servers\TLogSvr\4SLogServer.sln",
-    "Client\TClient.sln",
     "Tools\TCMLParser\TCMLParser.sln",
-    "Tools\TLauncher\4Story.sln",
     "Tools\Happy\Happy.sln"
 )
 
@@ -122,6 +119,17 @@ foreach ($rel in $solutions) {
         Write-Host ("    FAILED (exit {0}) -- see {1}" -f $code, $log) -ForegroundColor Red
         $results += [pscustomobject]@{ Solution = $rel; Result = 'FAILED'; Exit = $code }
         if ($StopOnError) { break }
+    }
+}
+
+if (-not $StopOnError -or -not ($results | Where-Object Result -ne 'OK')) {
+    $log = Join-Path $LogDir 'client-x64.log'
+    try {
+        & "$PSScriptRoot\build-client.ps1" -Clean:$Clean *> $log
+        $results += [pscustomobject]@{ Solution = 'Client x64 + WPF'; Result = 'OK'; Exit = 0 }
+    } catch {
+        Write-Warning "Client x64 build failed ($log) $_"
+        $results += [pscustomobject]@{ Solution = 'Client x64 + WPF'; Result = 'FAILED'; Exit = 1 }
     }
 }
 

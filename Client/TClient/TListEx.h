@@ -22,7 +22,7 @@ public:
 	{
 	public:
 		void SetTop(int nIdx);
-		BOOL SetItem(int nLine, int nColumn, const CString& strText, DWORD dwData, DWORD dwColor = 0 );
+		BOOL SetItem(int nLine, int nColumn, const CString& strText, DWORD_PTR dwData, DWORD dwColor = 0 );
 
 	public:
 		TPrivateList(TComponent *pParent, FRAMEDESC_SHAREDPTR pDesc);
@@ -64,20 +64,20 @@ public:
 	void DelItem(int nLine);
 	void ClearItem();
 
-	void SetCommonItem(int nLine, int nCol, const CString& strItem, DWORD dwUser=0, DWORD dwColor = 0);
-	void SetPageItem(int nLine, int nPage, int nCol, const CString& strItem, DWORD dwUser=0, DWORD dwColor = 0);
+	void SetCommonItem(int nLine, int nCol, const CString& strItem, DWORD_PTR dwUser=0, DWORD dwColor = 0);
+	void SetPageItem(int nLine, int nPage, int nCol, const CString& strItem, DWORD_PTR dwUser=0, DWORD dwColor = 0);
 
 	void SetCommonItemGM(int nCol, DWORD dwEvent, DWORD dwGM);
 	void SetPageItemGM(int nPage, int nCol, DWORD dwEvent, DWORD dwGM);
 
-	DWORD GetCommonItemData(int nLine, int nCol);
-	DWORD GetPageItemData(int nLine, int nPage, int nCol);
+	DWORD_PTR GetCommonItemData(int nLine, int nCol);
+	DWORD_PTR GetPageItemData(int nLine, int nPage, int nCol);
 
 	TListItem* GetCommonItem(int nLine, int nCol);
 	TListItem* GetPageItem(int nLine, int nPage, int nCol);
 
 	TListItem* GetHitItem(const CPoint& pt);
-	DWORD GetHitItemData(const CPoint& pt);
+	DWORD_PTR GetHitItemData(const CPoint& pt);
 
 	int GetItemCount();
 	

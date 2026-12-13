@@ -6,4 +6,4 @@ Trimmed to what the CMake build needs: CMakeLists.txt, cmake/, include/, src/,
 wayland-protocols/ (Linux), LICENSE.txt, README.md, REVISION.txt.
 Built as a static library (SDL_STATIC) from Client/CMakeLists.txt. Local change:
 src/video/windows/SDL_windowsvideo.c returns unsupported for the D3D9 adapter
-query when TCLIENT_NO_D3D9 is defined, avoiding a dynamic D3D9 load.
+query in this vendored build, avoiding a dynamic D3D9 load.
