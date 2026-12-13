@@ -1,8 +1,22 @@
-# 4Dev | Přehled modernizace a poznámky k vydání
+<h1 align="center">4Dev</h1>
+
+<p align="center">
+  <strong>Přehled změn</strong><br>
+  <strong>Čeština</strong> · <a href="PATCHNOTES.en.md">English</a>
+</p>
+
+<p align="center">
+  <a href="README.md">Zpět na README</a> ·
+  <a href="INSTALLATION.md">Instalační návod</a>
+</p>
 
 **25. října – 13. prosince 2026 · Klient do verze GRAFIKA 4.8.2 · Server .NET**
 
 Klient pro Windows přešel výhradně na **64 bitů**. Volitelný grafický režim přináší dynamické stíny, odrazy na vodě a pohyb vegetace. Běžné teleporty už neopakují úvodní scénu. Na dvou testovaných trasách se samotné načtení cílové mapy zkrátilo z 625–1 125 ms na 93–110 ms.
+
+[GRAFIKA 4.8.2](#grafika-482) · [Pro hráče](#pro-hrace) · [Přidáno](#novinky) · [Opraveno](#opravy) · [Výkon](#mereni) · [Odebráno](#odebrane-funkce) · [Server a nástroje](#provoz) · [Omezení](#limity) · [Historie](#zmeny)
+
+<a name="grafika-482"></a>
 
 ## GRAFIKA 4.8.2 · Nastavení grafiky a rozhraní
 
@@ -50,12 +64,16 @@ Během těchto 90 sekund nečekal procesor na GPU ani jednou déle než 16,67 ms
 
 Měřicí režim nově odděluje čas vykreslování na GPU, čekání procesoru a zobrazení snímku. Výpis uvádí i podíl snímků, kdy byla hra v popředí. [Návod k měření](Client/BUILD-CMAKE.md) popisuje volitelné porovnání tempa snímků.
 
+<a name="pro-hrace"></a>
+
 ## Co se mění pro hráče
 
 - **Spouštění hry.** Spouštěč pro Windows vyhledá `Game/x64/TClient.exe` a ověří, že jde o 64bitového klienta. Data a nastavení zůstávají ve složce `Game`.
 - **Volba grafiky.** Klasické vykreslování zůstává dostupné. Moderní efekty jsou volitelné a vyžadují Windows x64 a Direct3D 12. Přihlašovací obrazovka, text a herní rozhraní zůstávají mimo obrazové efekty světa.
 - **Postup hrou.** Nová postava začíná na 1. úrovni jako neutrální. Horní hranice je 140 úrovní pro hráče a 20 pro společníky.
 - **Přihlašování.** U účtů se zapnutým dvoufázovým ověřením lze zadat šestimístný kód z e-mailu. Při platném návratu ze hry na výběr postavy není nutné znovu opisovat kód.
+
+<a name="novinky"></a>
 
 ## Přidáno
 
@@ -82,6 +100,8 @@ Měřicí režim nově odděluje čas vykreslování na GPU, čekání procesoru
 - Pronájem soukromých místností, kontrola pozvánek a uvolnění místnosti při odchodu, vypršení pronájmu nebo restartu.
 - Správa vlastních plášťů, registrace cechovních plášťů a výměna balíčků medailí.
 - Cestování mezi kanály obsluhovanými mapovým serverem.
+
+<a name="opravy"></a>
 
 ## Opraveno
 
@@ -127,6 +147,8 @@ Měřicí režim nově odděluje čas vykreslování na GPU, čekání procesoru
 - Připravena databázová oprava předmětů, které starší server uložil mimo viditelné pozice kontejneru. Oprava zachovává předměty.
 - Platby za pláště, změny vlastnictví a výměny medailí probíhají v jedné transakci.
 
+<a name="mereni"></a>
+
 ## Výkon a načítání
 
 - Kolizní data terénu se načítají jedním čtením souboru. V jednom z měřených úseků původní klient provedl **778 832 čtení**. Nový index umožňuje vyhledat buňku přímo v načtených datech.
@@ -155,12 +177,16 @@ Na třetí trase trvalo načtení mapy **78 ms**. Celý první interval po telep
 - Záznam nehlásil chyby nahrávání textur ani vynechaná vykreslení. Nezaznamenal ani dvojí vykreslení hráče v hlavním barevném průchodu. Klient se ukončil s kódem 0.
 - Po testu byla doplněna kompatibilita se staršími soubory kolizí. Samostatná kontrola porovnala všech 145 souborů TMH a 104 souborů PND, celkem 9 551 984 buněk a 4 702 801 tras. Finální sestavení prošlo kontrolou x64 a bylo nasazeno lokálně. Herní měření předcházelo této poslední úpravě.
 
+<a name="odebrane-funkce"></a>
+
 ## Odebráno
 
 - Podpora 32bitového klienta pro Windows, projekty Win32 a možnost spustit starý 32bitový program přes aktualizované spouštěče.
 - Vykreslování přes Direct3D 9, jeho původní shadery, závislosti klienta na knihovnách D3D9 a D3DX9 a pokus SDL o načtení Direct3D 9 při zjišťování grafického adaptéru.
 - Z herní složky zmizely starý spustitelný soubor `4Story.exe`, zastaralý zástupce a lokální 32bitové kopie `GdiPlus.dll` a `dbghelp.dll`.
 - Ze staré procedury ukládání postavy byla odstraněna výjimka, která udělovala soukromý dárek podle jména postavy.
+
+<a name="provoz"></a>
 
 ## Server, nástroje a provoz
 
@@ -173,12 +199,16 @@ Na třetí trase trvalo načtení mapy **78 ms**. Celý první interval po telep
 - **Kontrola dat.** Přibyly nástroje pro porovnávání klientských souborů, export zvuků, překlady, evidenci původu obnovených dat a kontrolu rozdílů proti referenčnímu klientovi. Doplněno sledování importovaného balíku objektů ve Windows.
 - **Měření.** Nástroje pro porovnání grafických režimů zaznamenávají časy snímků, nahrávání textur, přípravu rozhraní, vykreslování postav a nově také čekání na načítání objektů mapy.
 
+<a name="limity"></a>
+
 ## Známá omezení
 
 - Při přepínání oken mohou ve verzi 4.7.6 přetrvávat krátké záseky. V prvním a posledním úseku dvouminutového porovnání jsme po změnách aktivního okna naměřili tři čekání nad 16,67 ms, nejdéle 39,02 ms. Při dalším přepínání po skončení porovnání dosáhlo jedno čekání 71,73 ms.
 - Průchod ve verzi 4.7.3 nezahrnoval jízdu. Diagnostika zaznamenala i modely bez platné animace nebo vazby na kostru. Počítadlo zahrnuje také objekty prostředí a samo neurčuje, zda byla na obrazovce vidět chyba.
 - Odrazy vody využívají obraz dostupný v záběru. Stíny vycházejí z geometrie viditelné pro kameru. Objekty mimo záběr proto mohou v odrazu nebo stínu chybět.
 - Část obsahu Goru, včetně vybraných misí a obrany Moraye, je rekonstruovaná. Úplná shoda s referenční verzí a všechny průchody po restartu serveru zůstávají neověřené.
+
+<a name="zmeny"></a>
 
 ## Historie změn
 
@@ -192,6 +222,6 @@ Na třetí trase trvalo načtení mapy **78 ms**. Celý první interval po telep
 | 13. 12. | SDL3 a bgfx, grafika 4.6 až 4.7.2, přechod na x64 a teleporty | `80e32ed` `4139660` |
 | 13. 12. | GRAFIKA 4.7.3, načítání mapy a navigace | `00a7c92` |
 | 13. 12. | GRAFIKA 4.7.4 až 4.7.6, synchronizace GPU a měření tempa snímků | `e60d7de` |
-| 13. 12. | GRAFIKA 4.8 až 4.8.2, grafické profily a nastavení rozhraní | Součást tohoto vydání |
+| 13. 12. | GRAFIKA 4.8 až 4.8.2, grafické profily a nastavení rozhraní | `1106335` |
 
 Podklady k ověření zahrnují [audit klienta x64](Client/X64-AUDIT.md), [postup měření grafiky](Client/BUILD-CMAKE.md), [audit úkolů Goru](Gameforge/gor-full-audit.json), [stav obnovy herního obsahu](Gameforge/baseline-readiness.json) a [návod k nasazení](INSTALLATION.md).

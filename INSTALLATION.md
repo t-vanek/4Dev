@@ -1,233 +1,243 @@
-# 4Dev — Installation
+<h1 align="center">4Dev</h1>
 
-Get 4Dev running on one Windows PC in **4 steps**: install the tools, get the files, start the
-servers, build and launch the game.
+<p align="center">
+  <strong>Instalační návod</strong><br>
+  <strong>Čeština</strong> · <a href="INSTALLATION.en.md">English</a>
+</p>
 
-- The **servers** all run in **Docker**, so you don't build them yourself.
-- The **game client** is built on your machine: with Visual Studio on Windows, or with clang on Linux.
+<p align="center">
+  <a href="README.md">Zpět na README</a> ·
+  <a href="#windows">Windows</a> ·
+  <a href="#linux">Linux</a> ·
+  <a href="#docker">Docker</a> ·
+  <a href="#potize">Řešení potíží</a>
+</p>
 
----
+Ve čtyřech krocích zprovozníte 4Dev na jednom počítači. Docker se postará o databázi, pět herních serverů a místní poštu.
+Herního klienta sestavíte přímo ve [Windows](#windows) nebo v [Linuxu](#linux).
 
-## Step 1 — Install the tools
+## 1. Připravte si nástroje a zálohy
 
-| Tool | Why you need it |
+| Co potřebujete | K čemu to slouží |
 |---|---|
-| **Windows 10/11 (x64)** | Runs the servers (Docker) and the game client. The client also runs on Linux: see Step 4. |
-| **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** | Runs the database and every game server. |
-| **PowerShell 7.4 or newer** | Runs the local configuration script. |
-| **[Git](https://git-scm.com/) + [Git LFS](https://git-lfs.com/)** | Downloads the project, including the big game files. |
-| **Visual Studio 2022 or newer** (Community or Build Tools) with **Desktop development with C++** | Include the C++ Clang compiler and CMake tools from `.vsconfig` for the default x64 build. |
+| Windows 10 nebo 11 (x64) | Spuštění Dockeru a klienta na jednom počítači |
+| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | Spuštění databáze, serverů a pošty |
+| PowerShell 7.4 nebo novější | Nastavení místního serveru |
+| [Git](https://git-scm.com/) a [Git LFS](https://git-lfs.com/) | Stažení zdrojového kódu a velkých herních souborů |
+| Visual Studio 2022 nebo novější (Community nebo Build Tools) | Sestavení klienta pro Windows. Vyberte **Vývoj desktopových aplikací pomocí C++** včetně Clangu a nástrojů CMake podle [`.vsconfig`](.vsconfig). |
 
-> Tip: from an **administrator** PowerShell, `scripts\install-build-deps.ps1` installs the Visual Studio
-> part for you.
+Uložte **obě databázové zálohy** do jedné složky, například `C:\Backups\4Story`.
 
-SDL3, bgfx and zlib are included. The default x64 build does not use the legacy DirectX SDK.
+- `TGLOBAL_RAGEZONE.bak`
+- `TGAME_RAGEZONE.bak`
 
----
+SDL3, bgfx a zlib jsou součástí projektu. Pro sestavení x64 nepotřebujete starší DirectX SDK.
 
-## Step 2 — Get the files
+## 2. Stáhněte projekt
+
+V PowerShellu přejděte do složky, kam chcete projekt uložit, a spusťte následující příkazy.
 
 ```powershell
-git clone https://github.com/t-vanek/4Dev.git
-cd 4Dev
 git lfs install
+git clone https://github.com/t-vanek/4Dev.git
+Set-Location 4Dev
 git lfs pull
 ```
 
-**Don't skip `git lfs pull`.** Without it, some game files are just tiny placeholders and the game
-crashes as soon as it starts. To check, look at this file's size. It should be around **146 MB**, not
-a few bytes:
+**Ověřte stažení herních dat.** Následující příkaz by měl vypsat přibližně 153 milionů bajtů (146 MiB).
+Pokud vypíše jen několik set bajtů, zopakujte `git lfs pull`. Bez kompletních dat může hra při spuštění spadnout.
 
 ```powershell
 (Get-Item "Game\Data\Mesh\Character.TMH").Length
 ```
 
----
+> [!TIP]
+> Součásti Visual Studia můžete po stažení projektu nainstalovat také skriptem [`.\scripts\install-build-deps.ps1`](scripts/install-build-deps.ps1).
+> Spusťte ho v samostatném okně PowerShellu s oprávněním správce.
 
-## Step 3 — Start the servers
+## 3. Spusťte databázi a servery
 
-1. **Prepare the local configuration** in PowerShell 7.4 or newer:
+### Místní konfigurace
 
-   ```powershell
-   .\scripts\configure-local-server.ps1 -BackupDirectory 'C:\path\to\Database'
-   ```
+Spusťte Docker Desktop. V kořenové složce projektu otevřete PowerShell 7.4 nebo novější.
+Cestu `C:\Backups\4Story` nahraďte cestou ke složce s oběma soubory `.bak`.
 
-   The backup folder must contain `TGLOBAL_RAGEZONE.bak` and `TGAME_RAGEZONE.bak`.
-   The script creates a random SQL password for a new installation, reusable TLS certificates for
-   World/Map/Control, and encrypted SMTP delivery to Mailpit. For an existing database volume,
-   first put its original password in `.env` as `SA_PASSWORD='your existing password'`.
-   Existing credentials and valid certificates are preserved when the script runs again.
+> [!IMPORTANT]
+> Pokud už máte databázi v Dockeru, před spuštěním skriptu zkontrolujte původní heslo v souboru `.env`.
+> Zápis má tvar `SA_PASSWORD='vaše původní heslo'`.
 
-   `.env` and `.runtime/` contain private configuration and keys; Git ignores both. The script
-   restricts access to `.runtime/`. Save these files privately if you want to preserve the identities.
-   The default setup exposes ports only on `127.0.0.1`, for playing on this PC. It also reapplies
-   the local client address after database migrations without editing migration history.
+```powershell
+.\scripts\configure-local-server.ps1 -BackupDirectory 'C:\Backups\4Story'
+```
 
-2. **Build and start everything:**
+Při první instalaci skript vygeneruje heslo pro SQL Server, vytvoří certifikáty TLS pro World, Map a Control
+a nastaví šifrované odesílání pošty do Mailpitu. Při dalším spuštění zachová přihlašovací údaje i platné certifikáty.
 
-   ```powershell
-   docker compose up -d --build
-   ```
+Soubor `.env` a složka `.runtime/` obsahují soukromé údaje a klíče. Git je ignoruje a skript ve Windows omezí přístup k `.runtime/`.
+Pokud chcete zachovat stejné certifikáty a klíče, obě položky bezpečně zálohujte.
 
-   The first start takes a few minutes. Docker creates the databases, sets them up, then starts the
-   five game servers.
+### První spuštění
 
-3. **Check that everything is up:**
+Docker obnoví databáze, provede migrace a spustí pět herních serverů. Po migracích znovu nastaví místní adresu klienta
+bez změny historie migrací. První spuštění může trvat několik minut.
 
-   ```powershell
-   docker compose ps
-   ```
+```powershell
+docker compose up -d --build
+docker compose ps -a
+```
 
-   `mssql-importer` should say **Exited (0)**. That's normal: it only runs once. All the other
-   containers should say **Up**.
+Jednorázová služba `mssql-importer` má po úspěšném dokončení stav **Exited (0)**. Ostatní kontejnery mají být ve stavu **Up**.
+Pokud se některá služba nespustí, podívejte se na [řešení potíží](#potize).
 
-   Open [Mailpit](http://127.0.0.1:8025) to read local verification messages. Mailpit captures mail
-   locally; it does not deliver messages to external mailboxes. SMTP uses TLS with certificate
-   validation. Only the Login container trusts the generated Mailpit certificate.
+## 4. Sestavte a spusťte klienta
 
-4. **Optionally enable email 2FA for the seeded development account** (`test` / `test123`):
-
-   ```powershell
-   @'
-   DECLARE @id int;
-   SELECT @id=dwUserID FROM dbo.TACCOUNT_PW WHERE szUserID='test';
-   IF @id IS NULL THROW 50001, 'Test account is missing.', 1;
-   EXEC dbo.TLoginTwoFactorConfigure @dwUserID=@id, @szEmail=N'test@4dev.local', @bEnabled=1;
-   '@ | docker exec -i araz-mssql /bin/bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d TGlobal_gsp'
-   ```
-
-   Enter the six-digit code from Mailpit in the client's existing verification dialog. Other
-   accounts are not enrolled automatically. For an external SMTP provider, replace the local
-   Login SMTP configuration with that provider's TLS settings and verified account recipients.
-
-Rebuilds and `docker compose down` preserve SQL data. Do not use `down -v` unless you intend to
-delete the database and captured messages. Docker manages container start/stop; Control connects
-to World and Map for monitoring and GM commands. Its local process controller does not manage
-other containers. Patch downloads are unconfigured in this local source-build installation.
-
-### What's running
-
-| Server | Service | Port |
-|---|---|---|
-| Database (SQL Server 2022) | `mssql` | 11433 |
-| Login (the game connects here first) | `loginsvr` | 4816 |
-| World (internal, mutual TLS) | `worldsvr` | 3816 |
-| Map (the game world itself) | `mapsvr` | 5816 |
-| Patch | `patchsvr` | 3716 |
-| Control | `controlsvr` | 3615 |
-| Mailpit web mailbox | `mailpit` | 8025 |
-| Mailpit SMTP (internal, TLS) | `mailpit` | 1025 |
-
----
-
-## Step 4 — Build and launch the game
-
-The game client runs on **Windows** and on **Linux**. Pick your section.
+Vyberte svůj systém. V obou případech začněte v kořenové složce projektu.
 
 ### Windows
 
-1. **Build the client** (from the project root):
+```powershell
+.\Client\build.ps1 -Deploy
+Set-Location Game
+.\x64\TClient.exe 127.0.0.1 4816
+```
 
-   ```powershell
-   .\Client\build.ps1 -Deploy
-   ```
+Skript ověří sestavený x64 klient a zkopíruje ho do `Game\x64`. Hru spouštějte ze složky `Game` s běžnými uživatelskými právy.
+Další možnosti najdete v [návodu k sestavení klienta](Client/BUILD-CMAKE.md).
 
-   This checks the x64 executable and stages it in `Game\x64`. Keep `Game` as the working directory.
-
-2. **Launch it.** The game needs the server address and port:
-
-   ```powershell
-   cd Game
-   .\x64\TClient.exe 127.0.0.1 4816
-   ```
-
-   The default x64 client runs with the current user’s permissions. See [build options](Client/BUILD-CMAKE.md).
-
-3. **Log in** with the test account: **`test`** / **`test123`** 🎉
-
-> The window size is set in `Game\config.ini` (`ScreenX` / `ScreenY`, 1600×1200 by default).
+Přihlaste se jako **`test`** s heslem **`test123`**.
 
 ### Linux
 
-Tested on Ubuntu 24.04 (and in WSL). Debian 13 works the same way; on Debian 12, add the
-[apt.llvm.org](https://apt.llvm.org/) repository first, since its own clang is too old.
+Postup byl vyzkoušen na Ubuntu 24.04 i ve WSL. Na Debianu 13 je postup stejný.
+Na Debianu 12 nejprve přidejte repozitář [apt.llvm.org](https://apt.llvm.org/) kvůli novější verzi Clangu.
 
-1. **Install the build tools** (clang 18, CMake, Ninja and the SDL3 headers). This uses `sudo`:
+V terminálu spusťte následující příkazy. Skript s parametrem `--deps` přes `sudo` nainstaluje Clang 18, CMake, Ninja
+a závislosti SDL3 a poté sestaví klienta. Před spuštěním zkopírujte konfiguraci vedle spustitelného souboru.
 
-   ```bash
-   ./Client/build-linux.sh --deps
-   ```
+```bash
+./Client/build-linux.sh --deps
+cp Game/config.ini ~/build/tclient-linux/bin/
+cd Game
+~/build/tclient-linux/bin/TClient 127.0.0.1 4816
+```
 
-2. **Build the client:**
+Přihlaste se jako **`test`** s heslem **`test123`**.
 
-   ```bash
-   ./Client/build-linux.sh
-   ```
+Pro další sestavení stačí v kořenové složce projektu spustit `./Client/build-linux.sh`.
+Jinou verzi Clangu zvolíte předponou `LLVM=19` při instalaci závislostí i při sestavení.
 
-   The game is built in `~/build/tclient-linux/bin/TClient`. To use another clang version, prefix
-   both commands with it, e.g. `LLVM=19 ./Client/build-linux.sh`.
+Ve WSL hra automaticky využívá grafickou kartu přes Windows. Oproti nativnímu Linuxu může být pomalejší
+a otáčení kamery myší je omezené.
 
-3. **Launch it** from the `Game` folder, with a `config.ini` next to the binary:
+### Nastavení grafiky
 
-   ```bash
-   cp Game/config.ini ~/build/tclient-linux/bin/
-   cd Game
-   ~/build/tclient-linux/bin/TClient 127.0.0.1 4816
-   ```
+Ve Windows otevřete **Nastavení → Grafika**. Zde vyberete vykreslování na GPU nebo CPU, verzi DirectX 11 nebo 12 a zapnete či vypnete VSync. Změny se projeví po restartu klienta.
+S DirectX 12 můžete za hraní přepínat mezi klasickým a moderním režimem. DirectX 11 používá klasický režim.
+Profily, efekty a možnosti rozhraní popisuje [GRAFIKA 4.8.2](PATCHNOTES.md#grafika-482).
 
-   Use the IP of the PC running the servers if it's another machine.
+#### Ruční nastavení
 
-4. **Log in** with **`test`** / **`test123`** 🐧
+Před úpravou souboru klienta ukončete.
 
-> In WSL the game runs on your GPU through Windows, and picks the right settings by itself. It is
-> slower than native Linux, and turning the camera with the mouse is limited.
-
-### Choosing the renderer (`BGFXRenderer`)
-
-The game draws through **bgfx**, which can talk to your graphics card in several ways. You choose
-in `config.ini`, in the `[Settings]` section:
+V souboru `config.ini` v sekci `[Settings]` nastavíte rozměry okna pomocí `ScreenX` a `ScreenY`.
+Ve Windows upravte [`Game/config.ini`](Game/config.ini), v Linuxu kopii vedle spustitelného souboru.
+Pro automatický výběr grafického rozhraní nastavte následující hodnotu.
 
 ```ini
 BGFXRenderer=Auto
 ```
 
-| Value | What it uses |
+| Hodnota | Způsob vykreslování |
 |---|---|
-| `Auto` (default) | The best one for your system. Keep this unless something looks wrong. |
-| `D3D11` / `D3D12` | Direct3D (Windows only). |
-| `Vulkan` | Vulkan (Windows and Linux). |
-| `OpenGL` | OpenGL 4.3 or newer (Windows and Linux; used in WSL). |
+| `Auto` | bgfx vybere dostupné rozhraní podle systému. |
+| `D3D11` / `D3D12` | Direct3D 11 nebo 12 na GPU ve Windows |
+| `WARP11` / `WARP12` | Direct3D 11 nebo 12 na CPU přes Microsoft WARP ve Windows. Pomalejší režim vhodný pro diagnostiku. |
+| `Vulkan` | Vulkan ve Windows a Linuxu |
+| `OpenGL` | OpenGL 4.3 nebo novější ve Windows a Linuxu, používá se také ve WSL |
 
-If the value isn't available on your PC, the game falls back to `Auto`. For a quick test without
-touching the file, set the `TCLIENT_RENDERER` environment variable to one of these values.
+Pokud zvolené rozhraní není k dispozici, klient přejde na `Auto`. Pro jednorázový test můžete místo úpravy souboru
+nastavit proměnnou prostředí `TCLIENT_RENDERER` na některou z uvedených hodnot. Dokud ji nezrušíte, má přednost před `BGFXRenderer`.
+
+## Volitelné dvoufázové přihlášení
+
+[Mailpit](http://127.0.0.1:8025) zachytává ověřovací e-maily místně. Zprávy se do externích schránek neodesílají.
+SMTP používá TLS s ověřením certifikátu. Vygenerovanému certifikátu Mailpitu důvěřuje pouze kontejner Login.
+
+Chcete-li zapnout ověření e-mailem pro účet `test`, spusťte po dokončení importu v PowerShellu celý následující blok.
+
+```powershell
+@'
+DECLARE @id int;
+SELECT @id=dwUserID FROM dbo.TACCOUNT_PW WHERE szUserID='test';
+IF @id IS NULL THROW 50001, 'Test account is missing.', 1;
+EXEC dbo.TLoginTwoFactorConfigure @dwUserID=@id, @szEmail=N'test@4dev.local', @bEnabled=1;
+'@ | docker exec -i araz-mssql /bin/bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d TGlobal_gsp'
+```
+
+Při dalším přihlášení zadejte do ověřovacího okna hry šestimístný kód z [Mailpitu](http://127.0.0.1:8025).
+Ostatních účtů se změna netýká. Pro externí SMTP upravte nastavení TLS na serveru Login podle poskytovatele
+a ověřte e-mailové adresy příjemců.
+
+## Docker
+
+Příkazy spouštějte z kořenové složky projektu. Běžné zastavení i nové sestavení zachová data v SQL Serveru.
+
+| Úloha | Příkaz |
+|---|---|
+| Spuštění serverů | `docker compose up -d` |
+| Zastavení serverů | `docker compose down` |
+| Kontrola všech kontejnerů | `docker compose ps -a` |
+| Výpis logů služby Map | `docker compose logs mapsvr` |
+| Nové sestavení po změně kódu | `docker compose up -d --build` |
+
+> [!WARNING]
+> **Úplný reset smaže postavy, předměty, ostatní herní data i zprávy v Mailpitu.**
+> Pouze pokud chcete začít znovu ze záloh, spusťte `docker compose down -v` a poté `docker compose up -d`.
+
+### Služby a porty
+
+Ve výchozím nastavení jsou zveřejněné porty dostupné pouze na `127.0.0.1`.
+Pro připojení z jiného počítače nestačí změnit adresu při spuštění klienta.
+
+| Služba | Název v Dockeru | Port |
+|---|---|---|
+| Databáze SQL Server 2022 | `mssql` | 11433 |
+| Login – první spojení klienta | `loginsvr` | 4816 |
+| World – interní komunikace se vzájemným ověřením TLS | `worldsvr` | 3816 |
+| Map – herní svět | `mapsvr` | 5816 |
+| Patch | `patchsvr` | 3716 |
+| Control | `controlsvr` | 3615 |
+| Webová schránka Mailpit | `mailpit` | 8025 |
+| Mailpit SMTP – interní spojení přes TLS | `mailpit` | 1025 |
+
+Kontejnery spouští a zastavuje Docker. Control se připojuje k World a Map kvůli monitorování a příkazům GM.
+Jeho místní správce procesů ostatní kontejnery neřídí. Stahování aktualizací přes Patch není v místní instalaci nastavené.
+
+<a name="potize"></a>
+
+## Řešení potíží
+
+| Problém | Co zkontrolovat |
+|---|---|
+| Hra při spuštění spadne | Spusťte `git lfs pull` a ověřte velikost souboru `Character.TMH` podle kroku 2. |
+| Okno hry se hned zavře | Ve Windows spusťte ze složky `Game` příkaz `.\x64\TClient.exe 127.0.0.1 4816`. |
+| Po restartu počítače servery neběží | Spusťte Docker Desktop a poté `docker compose up -d`. |
+| Některá služba se nespustí | Zkontrolujte `docker compose logs mssql-importer` a logy dané služby. Opravte chybu konfigurace nebo migrace a spusťte `docker compose up -d`. Databázový svazek zachovejte. |
+| Přihlášení se nedaří | Po spuštění počkejte 1–2 minuty, než servery načtou herní data. Zkontrolujte `docker compose logs loginsvr`. |
+| Přihlášení funguje, ale vstup do světa se zasekne | Znovu nastavte místní adresy podle postupu níže. |
+
+### Po přihlášení nelze vstoupit do světa
+
+V kořenové složce projektu znovu spusťte konfigurační skript, aktualizujte adresy serverů a restartujte služby Login a Patch.
+
+```powershell
+.\scripts\configure-local-server.ps1
+docker compose run --rm mssql-importer
+docker compose restart loginsvr patchsvr
+```
+
+Pokud problém přetrvává, zkontrolujte logy příkazem `docker compose logs mapsvr worldsvr`.
 
 ---
 
-## Everyday use
-
-| I want to… | Command |
-|---|---|
-| Start the servers | `docker compose up -d` |
-| Stop the servers | `docker compose down` |
-| See a server's logs | `docker compose logs mapsvr` (or any service name) |
-| Rebuild the servers after a code change | `docker compose up -d --build` |
-| Reset the databases to a clean state | `docker compose down -v` then `docker compose up -d` |
-
-> `down -v` **deletes all game data** (characters, items…) and rebuilds the databases from scratch.
-
----
-
-## Something's wrong?
-
-| Problem | Fix |
-|---|---|
-| The game crashes right at startup | The big files are missing. Run `git lfs pull` (Step 2). |
-| The game opens then closes | From `Game`, run `.\x64\TClient.exe 127.0.0.1 4816` on Windows. |
-| Login works but the game hangs or can't enter the world | Re-run `scripts/configure-local-server.ps1`, apply the local topology with `docker compose run --rm mssql-importer`, then `docker compose restart loginsvr patchsvr`. Check Map/World logs if it persists. |
-| Servers don't start | Read `docker compose logs mssql-importer` and the affected server's logs. Correct the reported configuration or migration error, then run `docker compose up -d`. Preserve the database volume. |
-| Nothing works after a reboot | Docker Desktop isn't running, or the containers are stopped. Start Docker, then `docker compose up -d`. |
-| Can't log in | Wait 1–2 minutes after `docker compose up`, since the servers load game data at boot. Check with `docker compose logs loginsvr`. |
-
----
-
-Thanks Zemi, thanks Araz <3
+Díky, Zemi a Araz! ❤️
