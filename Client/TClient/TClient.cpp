@@ -403,7 +403,7 @@ BOOL CTClientApp::InitInstance()
 		windowTitle += _T(" [SPIKY A/B]");
 	const char* graphics = getenv("TCLIENT_GRAPHICS");
 	if(graphics && !strcmp(graphics,"modern"))
-		windowTitle += _T(" [GRAFIKA 4.7.3]");
+		windowTitle += _T(" [GRAFIKA 4.7.6]");
 	m_pTachyonWnd->SetWindowText(windowTitle);
 #ifdef _WIN32
 	// Both sizes, on the window and its class: the taskbar and Alt+Tab read either.

@@ -30,6 +30,10 @@ def report(prefix):
     last_world = False
     start = end = None
     failures = skipped = 0
+    fences, gpu = [], []
+    pacing = {}
+    flip_max = reuse_max = present_max = waits_max = 0
+    last_gpu = None
     actor_frames = mounted = rider_missing = duplicates = no_pose = 0
     poses = palettes = matrices = rigid = 0
     with file.open(encoding="ascii") as f:
@@ -52,6 +56,24 @@ def report(prefix):
                 continue
             if dt <= 0:
                 continue
+            period = int(row.get("pace_period", 0))
+            if 1 <= period <= 8:
+                key = (len(entries), period, int(row["pace_limit"]))
+                frames, waits, active = pacing.setdefault(key, ([], [], []))
+                frames.append(dt)
+                waits.append(int(row["fence_us"]))
+                active.append(row["foreground"] == "1")
+            if "fence_us" in row:
+                fences.append(int(row["fence_us"]))
+                present_max = max(present_max, int(row.get("present_us", 0)))
+                flip_max = max(flip_max, int(row.get("flip_wait_us", 0)))
+                reuse_max = max(reuse_max, int(row.get("reuse_wait_us", 0)))
+                waits_max = max(waits_max, int(row.get("fence_waits", 0)))
+            # D3D12 timestamp queries arrive later and can repeat across CPU frames.
+            sample = row.get("gpu_sample_frame")
+            if sample and sample != last_gpu and int(row["gpu_sample_us"]) > 0:
+                gpu.append(int(row["gpu_sample_us"]))
+                last_gpu = sample
             if "player_draws" in row:
                 actor_frames += 1
                 draws = int(row["player_draws"])
@@ -76,6 +98,30 @@ def report(prefix):
         return result + ["Vstup do světa nebyl zaznamenán."]
     result.append("První interval při každém vstupu do světa v ms — " + ", ".join(f"{e/1000:.2f}" for e in entries))
     result.append(describe("Ve světě bez vstupů", times))
+    if fences:
+        fences.sort()
+        result.append(f"Čekání CPU na dokončení příkazů GPU mimo vstupy — "
+                      f"P99 {fences[math.ceil(0.99*len(fences))-1]/1000:.3f} ms, "
+                      f"maximum {fences[-1]/1000:.3f} ms, "
+                      f"nad 16,67 ms {sum(t>16666 for t in fences)}, "
+                      f"nad 50 ms {sum(t>50000 for t in fences)}.")
+        if waits_max:
+            result.append(f"Nejvýše {waits_max} čekání na snímek. Nejdelší čekání před zobrazením "
+                          f"{flip_max/1000:.3f} ms, před opětovným použitím obrazového bufferu "
+                          f"{reuse_max/1000:.3f} ms. Samotné volání Present nejvýše {present_max/1000:.3f} ms.")
+    if gpu:
+        gpu.sort()
+        result.append(f"Čas vykreslení na GPU — {len(gpu)} různých opožděných vzorků, "
+                      f"P99 {gpu[math.ceil(0.99*len(gpu))-1]/1000:.3f} ms, maximum {gpu[-1]/1000:.3f} ms.")
+    if pacing:
+        result.append("Porovnání tempa po zahřátí. Každý úplný úsek trvá 15 sekund. "
+                      "Při porovnání zkontroluj podíl snímků v popředí.")
+        for (entry, period, limit), (frames, waits, active) in pacing.items():
+            label = f"{limit} FPS" if limit else "bez limitu"
+            result.append(describe(f"Vstup {entry}, úsek {period}, {label}", frames) +
+                          f", v popředí {sum(active)/len(active):.1%}, "
+                          f"čekání na GPU nejvýše {max(waits)/1000:.3f} ms, "
+                          f"nad 16,67 ms {sum(t>16666 for t in waits)}.")
     if len(terrain) > 1:
         result.append(describe("Od první do poslední změny terénu včetně zastávek", moving))
     result.append(describe("Jen snímky s přestavbou terénu", terrain))

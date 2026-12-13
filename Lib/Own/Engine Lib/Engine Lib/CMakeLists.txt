@@ -60,8 +60,8 @@ target_link_libraries(TRenderBGFX
         bimg_decode
         bx
         $<$<PLATFORM_ID:Windows>:gdiplus>
-        # The native window of the SDL window, elsewhere.
-        $<$<NOT:$<PLATFORM_ID:Windows>>:SDL3::SDL3-static>
+        # SDL timers for frame pacing, plus native window access on Linux.
+        SDL3::SDL3-static
 )
 
 add_library(EngineLib STATIC ${EngineLib_SOURCES})

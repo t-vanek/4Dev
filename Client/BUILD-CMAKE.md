@@ -200,6 +200,24 @@ Quarter-resolution bloom and FXAA precede the SDR resolve. This does not switch
 the monitor into HDR mode. Rebuild the generated shader header with
 `Client/build-shaderc.ps1 -Compile` after editing the shaders.
 
+On Windows D3D12, compare equal in-world intervals with the same route and foreground
+window. Exclude the first interval on each entry. The CSV's fence_us measures CPU
+blocking on the queue, including event setup. flip_wait_us and reuse_wait_us are
+subsets of that time, not extra costs. Other waits can occur on queue exhaustion,
+readback or reset. fence_waits counts blocking attempts and fence_deferred counts
+nonblocking returns. queue_submissions counts submitted lists, not draws. The GPU
+timestamps in gpu_sample_us arrive asynchronously. Deduplicate gpu_sample_frame
+and do not attribute a value to the CPU row on which it arrived.
+
+For a pacing comparison, set TCLIENT_PACING=compare in the environment of the
+measurement launcher. Keep the game in the foreground with a fixed camera for
+at least 128 seconds. Each world entry starts with 8 seconds of warmup, then
+eight 15-second periods alternating uncapped and 240 FPS, then uncapped again.
+TCLIENT_PACING=240 selects a steady 240 FPS target during world captures only.
+Without this variable the renderer adds no delay. pace_us measures time spent
+in the limiter. foreground is 1 for the active Windows game, 0 in background,
+and -1 if unavailable. No window titles or other process data are recorded.
+
 For visual QA compare matching routes and camera angles with each profile.
 Check moving shadows near the split, water at screen edges, stationary roots,
 rigid props, sharp text and resize. Compare P99 and long frames as well as mean FPS.

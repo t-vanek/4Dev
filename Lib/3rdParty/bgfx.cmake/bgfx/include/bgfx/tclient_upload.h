@@ -11,6 +11,8 @@ namespace bgfx
 		uint32_t bufferCopies = 0, pooledBuffers = 0, textureCreates = 0;
 		uint32_t bufferCreates = 0, maxBufferBytes = 0, releasedResources = 0;
 		int64_t bufferCreation = 0;
+		int64_t flipWait = 0, reuseWait = 0;
+		uint32_t fenceWaits = 0, fenceDeferred = 0, submissions = 0, gpuFrame = 0, gpuUs = 0;
 		int64_t fenceWait = 0, present = 0, latency = 0, releases = 0;
 		int64_t textures = 0, copies = 0, buffers = 0, pipeline = 0, queue = 0;
 		uint32_t pooled = 0, dedicated = 0, pages = 0, reused = 0, terrainRects = 0;

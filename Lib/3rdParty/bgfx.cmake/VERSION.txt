@@ -2,4 +2,5 @@ v1.161.9510-579 (2026-09-22) https://github.com/bkaradzic/bgfx.cmake/releases/ta
 
 Local patches:
 - bgfx/src/renderer_d3d12.{cpp,h} and bgfx/include/bgfx/tclient_upload.h: bounded Windows texture and buffer upload pages, fence-based reuse, per-frame diagnostics and optional CPU timing.
+- Windows D3D12 groups graphics views between upload and dispatch boundaries. Fence zero denotes unused buffers. Wait only for the requested submission and retire completed lists in order.
 - bx/include/bx/macros.h: do not #define __stdcall away in 32-bit builds (clang-cl x86 + MSVC STL).

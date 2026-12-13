@@ -611,7 +611,7 @@ namespace bgfx { namespace d3d12
 		void finish(uint64_t _waitFence = UINT64_MAX, bool _finishAll = false);
 		bool tryFinish(uint64_t _waitFence);
 		void release(ID3D12Resource* _ptr);
-		bool consume(uint32_t _ms = UINT32_MAX);
+		bool consume(uint32_t _ms = UINT32_MAX, uint64_t _through = 0);
 
 		void addExternal(TextureHandle _handle);
 		void removeExternal(TextureHandle _handle);
@@ -621,6 +621,9 @@ namespace bgfx { namespace d3d12
 			ID3D12GraphicsCommandList* m_commandList;
 			ID3D12CommandAllocator* m_commandAllocator;
 			HANDLE m_event;
+#if BX_PLATFORM_WINDOWS
+			uint64_t m_fenceValue;
+#endif
 		};
 
 		struct PipelineStats

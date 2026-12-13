@@ -1,10 +1,25 @@
 # 4Dev | Přehled modernizace a poznámky k vydání
 
-**25. října – 13. prosince 2026 · Klient do verze GRAFIKA 4.7.3 · Server .NET**
+**25. října – 13. prosince 2026 · Klient do verze GRAFIKA 4.7.6 · Server .NET**
 
 Klient pro Windows přešel výhradně na **64 bitů**. Volitelný grafický režim přináší dynamické stíny, odrazy na vodě a pohyb vegetace. Běžné teleporty už neopakují úvodní scénu. Na dvou testovaných trasách se samotné načtení cílové mapy zkrátilo z 625–1 125 ms na 93–110 ms.
 
-Přehled zahrnuje 26 předchozích commitů Tomáše Vaňka a novou úpravu načítání map ve verzi 4.7.3. Číslo 4.7.3 označuje klienta. V závěru najdeš přehled změn podle období.
+## GRAFIKA 4.7.6 · Plynulejší vykreslování
+
+Klient seskupuje grafické průchody a před opětovným použitím obrazové paměti kontroluje, které příkazy už grafická karta dokončila. V měření verze 4.7.4 čekal procesor až 26krát během jediného snímku. Po úpravě ve verzi 4.7.5 a v kontrolním průchodu 4.7.6 stačilo nejvýše jedno čekání na snímek.
+
+### Porovnání přímo ve hře
+
+Test proběhl ve Windows x64 při rozlišení 3 440 × 1 440 s moderní grafikou a Direct3D 12. Po osmi sekundách zahřátí se osmkrát po 15 sekundách vystřídalo vykreslování bez limitu a s cílem 240 FPS. Tabulka zahrnuje šest celých úseků, kdy hra zůstala 90 sekund v popředí. Každý režim běžel 45 sekund.
+
+| Režim | Snímků | Průměr FPS | P99 času snímku | Nejdelší snímek | Nejdelší čekání CPU na GPU |
+|---|---:|---:|---:|---:|---:|
+| Bez limitu | 23 600 | 524,4 | 4,13 ms | 12,52 ms | 0,473 ms |
+| Cíl 240 FPS | 10 284 | 228,5 | 5,44 ms | 29,37 ms | 0,000 ms |
+
+Během těchto 90 sekund nečekal procesor na GPU ani jednou déle než 16,67 ms. V nejdelším snímku se uplatnila mimo jiné příprava grafických bufferů. Počet objektů v záběru se mezi úseky lišil. Běžné spuštění zachovává dosavadní nastavení FPS.
+
+Měřicí režim nově odděluje čas vykreslování na GPU, čekání procesoru a zobrazení snímku. Výpis uvádí i podíl snímků, kdy byla hra v popředí. [Návod k měření](Client/BUILD-CMAKE.md) popisuje volitelné porovnání tempa snímků.
 
 ## Co se mění pro hráče
 
@@ -91,7 +106,7 @@ Přehled zahrnuje 26 předchozích commitů Tomáše Vaňka a novou úpravu nač
 - Direct3D 12 opakovaně využívá paměť pro přenos textur a geometrie. Klient rychleji uvolňuje dokončené přenosy a při kopírování malého výřezu terénu zpracuje pouze potřebnou oblast.
 - Klient znovu využívá výpočty společné pro objekty ve stejné kameře. Část textů a obrázků panelu postavy připravuje postupně po jednotlivých snímcích.
 
-### Měření přímo ve hře
+### GRAFIKA 4.7.3 · Měření načítání map
 
 Windows x64, Direct3D 12, moderní grafika. Porovnání verzí 4.7.2 a 4.7.3 na stejném počítači. Hráč projel pět portálů. Dvě cílové oblasti se shodují s minulým měřením. Časy mapy jsou od uvolnění předchozí oblasti po dokončení načtení cíle.
 
@@ -131,8 +146,8 @@ Na třetí trase trvalo načtení mapy **78 ms**. Celý první interval po telep
 
 ## Známá omezení
 
-- Ojedinělé záseky přetrvávají i mimo přestavbu terénu. U několika snímků mimo dobu sestavování klient čekal na dokončení práce grafické karty přibližně 76–106 ms. Nejdelší herní snímek celého testu trval 112,21 ms.
-- Poslední průchod nezahrnoval jízdu. Diagnostika zaznamenala i modely bez platné animace nebo vazby na kostru. Počítadlo zahrnuje také objekty prostředí a samo neurčuje, zda byla na obrazovce vidět chyba.
+- Při přepínání oken mohou ve verzi 4.7.6 přetrvávat krátké záseky. V prvním a posledním úseku dvouminutového porovnání jsme po změnách aktivního okna naměřili tři čekání nad 16,67 ms, nejdéle 39,02 ms. Při dalším přepínání po skončení porovnání dosáhlo jedno čekání 71,73 ms.
+- Průchod ve verzi 4.7.3 nezahrnoval jízdu. Diagnostika zaznamenala i modely bez platné animace nebo vazby na kostru. Počítadlo zahrnuje také objekty prostředí a samo neurčuje, zda byla na obrazovce vidět chyba.
 - Odrazy vody využívají obraz dostupný v záběru. Stíny vycházejí z geometrie viditelné pro kameru. Objekty mimo záběr proto mohou v odrazu nebo stínu chybět.
 - Část obsahu Goru, včetně vybraných misí a obrany Moraye, je rekonstruovaná. Úplná shoda s referenční verzí a všechny průchody po restartu serveru zůstávají neověřené.
 
@@ -146,6 +161,7 @@ Na třetí trase trvalo načtení mapy **78 ms**. Celý první interval po telep
 | 28. 10. | Pravidla hry, kanály, dovednost 201 a ověření nasazení | `949d26c` `7ec3c81` `4eb9a14` |
 | 2.–3. 11. | Ukládání, pošta, Gor, klientská data a obnova serveru | `9f57407` `f469317` `2f4783c` `fa7ef82` `5bac62a` |
 | 13. 12. | SDL3 a bgfx, grafika 4.6 až 4.7.2, přechod na x64 a teleporty | `80e32ed` `4139660` |
-| 13. 12. | GRAFIKA 4.7.3, načítání mapy a navigace | Součást tohoto vydání |
+| 13. 12. | GRAFIKA 4.7.3, načítání mapy a navigace | `00a7c92` |
+| 13. 12. | GRAFIKA 4.7.4 až 4.7.6, synchronizace GPU a měření tempa snímků | Součást tohoto vydání |
 
 Podklady k ověření zahrnují [audit klienta x64](Client/X64-AUDIT.md), [postup měření grafiky](Client/BUILD-CMAKE.md), [audit úkolů Goru](Gameforge/gor-full-audit.json), [stav obnovy herního obsahu](Gameforge/baseline-readiness.json) a [návod k nasazení](INSTALLATION.md).

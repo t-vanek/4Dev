@@ -2371,7 +2371,10 @@ namespace bgfx { namespace d3d12
 			{
 				int64_t start = bx::getHPCounter();
 
-				m_cmd.finish(m_backBufferColorFence[(m_backBufferColorIdx-1) % m_scd.bufferCount]);
+				const int64_t beforeFlip = tclientUploads().fenceWait;
+				const uint32_t previous = (m_backBufferColorIdx + m_scd.bufferCount - 1) % m_scd.bufferCount;
+				m_cmd.finish(m_backBufferColorFence[previous]);
+				tclientUploads().flipWait += tclientUploads().fenceWait - beforeFlip;
 
 				HRESULT hr = S_OK;
 				uint32_t syncInterval = !!(m_reset & BGFX_RESET_VSYNC);
@@ -2850,7 +2853,7 @@ namespace bgfx { namespace d3d12
 			}
 			else if (NULL != mainFrameBuffer().m_swapChain)
 			{
-				uint32_t idx = (m_backBufferColorIdx-1) % m_scd.bufferCount;
+				uint32_t idx = (m_backBufferColorIdx + m_scd.bufferCount - 1) % m_scd.bufferCount;
 				m_cmd.finish(m_backBufferColorFence[idx]);
 				backBuffer = mainFrameBuffer().m_backBufferColor[idx];
 			}
@@ -5264,7 +5267,8 @@ namespace bgfx { namespace d3d12
 		}
 
 		m_completedFence = 0;
-		m_currentFence   = 0;
+		// Zero denotes an unused back buffer and is already complete at creation.
+		m_currentFence   = 1;
 		DX_CHECK(_device->CreateFence(
 			  0
 			, D3D12_FENCE_FLAG_NONE
@@ -5320,8 +5324,7 @@ namespace bgfx { namespace d3d12
 	CommandQueueD3D12::UploadPage* CommandQueueD3D12::allocTextureUpload(uint64_t _size, uint64_t& _offset)
 	{
 		constexpr uint32_t capacity = 2u << 20;
-		// The initial fence value (zero) is already signaled at queue creation.
-		if (0 == m_currentFence || 0 == _size || _size > capacity)
+		if (0 == _size || _size > capacity)
 			return NULL;
 
 		UploadPage* freePage = NULL;
@@ -5449,6 +5452,7 @@ namespace bgfx { namespace d3d12
 	uint64_t CommandQueueD3D12::kick()
 	{
 		TClientTimer timer(tclientUploads().queue);
+		++tclientUploads().submissions;
 		const uint32_t currentIdx = m_control.m_current;
 		CommandList& commandList = m_commandList[currentIdx];
 
@@ -5481,7 +5485,7 @@ namespace bgfx { namespace d3d12
 		ID3D12CommandList* commandLists[] = { commandList.m_commandList };
 		m_commandQueue->ExecuteCommandLists(BX_COUNTOF(commandLists), commandLists);
 
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS
 		commandList.m_event = NULL;
 #else
 		commandList.m_event = CreateEventExA(NULL, NULL, 0, EVENT_ALL_ACCESS);
@@ -5490,6 +5494,16 @@ namespace bgfx { namespace d3d12
 
 		hr = m_commandQueue->Signal(m_fence, fence);
 
+#if BX_PLATFORM_WINDOWS
+		// Most submissions have already finished by the time we need them.
+		// Register an event only when the CPU actually has to sleep.
+		commandList.m_fenceValue = fence;
+		if (FAILED(hr))
+		{
+			s_renderD3D12->handleDeviceLost(hr);
+			BGFX_FATAL(false, Fatal::DeviceLost, "Queue signal failed 0x%08x.", (uint32_t)hr);
+		}
+#else
 		if (SUCCEEDED(hr) )
 		{
 			hr = m_fence->SetEventOnCompletion(fence, commandList.m_event);
@@ -5503,6 +5517,7 @@ namespace bgfx { namespace d3d12
 			SetEvent(commandList.m_event);
 #endif // !BX_PLATFORM_LINUX
 		}
+#endif
 
 		m_control.commit(1);
 
@@ -5513,6 +5528,19 @@ namespace bgfx { namespace d3d12
 	{
 		while (0 < m_control.getNumUsed() )
 		{
+#if BX_PLATFORM_WINDOWS
+			// A request for an older back buffer must never block on a newer list.
+			// Retire ready resources in order, even after reaching the requested fence.
+			// A single signal covers every earlier submission on this queue.
+			const uint64_t last = m_currentFence - 1;
+			const uint64_t target = _finishAll ? last : bx::min(last, _waitFence);
+			const bool required = m_commandList[m_control.m_read].m_fenceValue <= target;
+			if (!consume(required ? UINT32_MAX : 0, target))
+			{
+				++tclientUploads().fenceDeferred;
+				return;
+			}
+#else
 			consume();
 
 			if (!_finishAll
@@ -5520,6 +5548,7 @@ namespace bgfx { namespace d3d12
 			{
 				return;
 			}
+#endif
 		}
 
 		BX_ASSERT(0 == m_control.getNumUsed(), "");
@@ -5527,6 +5556,12 @@ namespace bgfx { namespace d3d12
 
 	bool CommandQueueD3D12::tryFinish(uint64_t _waitFence)
 	{
+#if BX_PLATFORM_WINDOWS
+		while (_waitFence > m_completedFence && m_control.getNumUsed() && consume(0))
+		{
+		}
+		return _waitFence <= m_completedFence;
+#else
 		if (0 < m_control.getNumUsed() )
 		{
 			if (consume(0)
@@ -5537,6 +5572,7 @@ namespace bgfx { namespace d3d12
 		}
 
 		return false;
+#endif
 	}
 
 	void CommandQueueD3D12::release(ID3D12Resource* _ptr)
@@ -5544,11 +5580,48 @@ namespace bgfx { namespace d3d12
 		m_release[m_control.m_current].push_back(_ptr);
 	}
 
-	bool CommandQueueD3D12::consume(uint32_t _ms)
+	bool CommandQueueD3D12::consume(uint32_t _ms, uint64_t _through)
 	{
+#if !BX_PLATFORM_WINDOWS
+		BX_UNUSED(_through);
+#endif
 		CommandList& commandList = m_commandList[m_control.m_read];
 #if BX_PLATFORM_LINUX
 		BX_UNUSED(commandList, _ms);
+#else
+#if BX_PLATFORM_WINDOWS
+		const uint64_t target = bx::max(commandList.m_fenceValue, _through);
+		if (target > m_completedFence)
+		{
+			uint64_t completed = m_fence->GetCompletedValue();
+			if (completed < target)
+			{
+				if (0 == _ms)
+					return false;
+				TClientTimer timer(tclientUploads().fenceWait);
+				++tclientUploads().fenceWaits;
+				if (NULL == commandList.m_event)
+				{
+					commandList.m_event = CreateEventExA(NULL, NULL, 0, EVENT_ALL_ACCESS);
+					BGFX_FATAL(NULL != commandList.m_event, Fatal::DeviceLost, "Cannot create fence event.");
+					const HRESULT hr = m_fence->SetEventOnCompletion(target, commandList.m_event);
+					BGFX_FATAL(SUCCEEDED(hr), Fatal::DeviceLost, "Fence registration failed 0x%08x.", (uint32_t)hr);
+				}
+				const DWORD result = WaitForSingleObject(commandList.m_event, _ms);
+				if (WAIT_TIMEOUT == result)
+					return false;
+				BGFX_FATAL(WAIT_OBJECT_0 == result, Fatal::DeviceLost, "Fence wait failed.");
+				completed = m_fence->GetCompletedValue();
+			}
+			if (UINT64_MAX == completed)
+				s_renderD3D12->handleDeviceLost(DXGI_ERROR_DEVICE_REMOVED);
+			BGFX_FATAL(completed >= target && UINT64_MAX != completed, Fatal::DeviceLost, "Invalid fence completion.");
+			m_completedFence = completed;
+		}
+		if (NULL != commandList.m_event)
+			CloseHandle(commandList.m_event);
+		commandList.m_event = NULL;
+		{
 #else
 		DWORD waitResult;
 		{
@@ -5571,7 +5644,7 @@ namespace bgfx { namespace d3d12
 				m_completedFence = completedFence;
 				m_commandQueue->Wait(m_fence, m_completedFence);
 			}
-
+#endif
 #if BX_PLATFORM_WINDOWS
 			for (UploadPage& page : m_uploadPages)
 			{
@@ -9624,7 +9697,9 @@ namespace bgfx { namespace d3d12
 
 		D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle;
 		ScratchBufferD3D12& scratchBuffer = m_scratchBuffer[m_backBufferColorIdx];
+		const int64_t beforeReuse = tclientUploads().fenceWait;
 		m_cmd.finish(m_backBufferColorFence[m_backBufferColorIdx]);
+		tclientUploads().reuseWait += tclientUploads().fenceWait - beforeReuse;
 		scratchBuffer.reset(gpuHandle, (_render->m_numRenderItems + 1) * BGFX_CONFIG_MAX_TEXTURE_SAMPLERS);
 
 		m_uniformScratchBuffer.begin();
@@ -9691,7 +9766,13 @@ namespace bgfx { namespace d3d12
 				if (viewChanged)
 				{
 					m_batch.flush(m_commandList, true);
-					kick();
+#if BX_PLATFORM_WINDOWS
+					// Submit uploads before the first view. Keep graphics passes
+					// together, with the same per-view barriers and state resets.
+					// Preserve dispatch boundaries for compute workloads.
+					if (1 == item || wasCompute || isCompute)
+#endif
+						kick();
 
 					commandListChanged = true;
 
@@ -10577,6 +10658,11 @@ namespace bgfx { namespace d3d12
 		perfStats.gpuTimeBegin  = result.m_begin;
 		perfStats.gpuTimeEnd    = result.m_end;
 		perfStats.gpuTimerFreq  = m_gpuTimer.m_frequency;
+		if (tclientUploads().trace && m_gpuTimer.m_frequency && result.m_end > result.m_begin)
+		{
+			tclientUploads().gpuFrame = result.m_frameNum;
+			tclientUploads().gpuUs = uint32_t((result.m_end - result.m_begin) * 1000000.0 / m_gpuTimer.m_frequency);
+		}
 		perfStats.numDraw       = statsKeyType[0];
 		perfStats.numCompute    = statsKeyType[1];
 		perfStats.numBlit       = _render->m_numBlitItems;

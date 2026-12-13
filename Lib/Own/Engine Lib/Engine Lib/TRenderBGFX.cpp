@@ -32,6 +32,7 @@
 
 #include <bgfx/bgfx.h>
 #include <bgfx/tclient_upload.h>
+#include <SDL3/SDL_timer.h>
 #ifndef _WIN32
 #include <SDL3/SDL.h>
 #include <dlfcn.h>
@@ -2252,6 +2253,8 @@ namespace
 			bgfx::touch(0);
 			m_uiPrepared = m_nRenderer == bgfx::RendererType::Direct3D12 && PrepareUiTile();
 			TPERF_LAP("wnd post");
+			if(m_pFrameCSV)
+				PaceCapture();
 			int64_t nSubmit = (profile || m_pFrameCSV) ? bx::getHPCounter() : 0;
 			m_vGL.Acquire();
 			bgfx::frame();
@@ -3304,8 +3307,11 @@ namespace
 			{
 				m_pFrameCSV = TFileOpen( pCSV, "wx");
 				if(m_pFrameCSV)
-					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us,poses,missing_poses,palettes,palette_matrices,rigid_actor_draws,player_draws,mounted,map_load_us,map_wait_us,map_visible_us\n", m_pFrameCSV);
+					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us,poses,missing_poses,palettes,palette_matrices,rigid_actor_draws,player_draws,mounted,map_load_us,map_wait_us,map_visible_us,flip_wait_us,reuse_wait_us,fence_waits,fence_deferred,gpu_sample_frame,gpu_sample_us,queue_submissions,foreground,pace_period,pace_limit,pace_us\n", m_pFrameCSV);
 				capture.recording = m_pFrameCSV != nullptr;
+				const char* pacing = getenv("TCLIENT_PACING");
+				m_pacingTest = pacing && !strcmp(pacing, "compare");
+				m_pacingFixed = pacing && !strcmp(pacing, "240");
 				const char *ab = getenv("TCLIENT_WORLD_AB");
 				m_uploadCompare = capture.recording && ab && !strcmp(ab, "upload") &&
 					m_nRenderer == bgfx::RendererType::Direct3D12;
@@ -4393,6 +4399,38 @@ namespace
 		// are written to %TEMP%\tclient-bgfx-dump.txt (states, textures, screen rectangle).
 		// Frame timings for the overlay. A frame is the time between two Presents; bgfx is
 		// the time spent in bgfx::frame (submitting to the driver), the game is the rest.
+		// Opt-in measurement only. Pace submission starts, not just CPU time
+		// spent building draws. Never accumulate a debt after a slow frame.
+		void PaceCapture()
+		{
+			m_paceSleep = 0;
+			m_pacePeriod = 0;
+			m_paceLimit = 0;
+			if(!WorldCapture().frame.inWorld || !(m_pacingTest || m_pacingFixed))
+			{
+				m_paceStart = m_lastSubmit = 0;
+				return;
+			}
+			const int64_t now = bx::getHPCounter();
+			const int64_t freq = bx::getHPFrequency();
+			if(!m_paceStart)
+				m_paceStart = now;
+			const int64_t seconds = (now - m_paceStart) / freq;
+			if(m_pacingTest && seconds >= 8)
+				m_pacePeriod = unsigned(1 + TMin(int64_t(8), (seconds - 8) / 15));
+			if(m_pacingFixed || (m_pacePeriod && !(m_pacePeriod & 1)))
+			{
+				m_paceLimit = 240;
+				const int64_t remaining = freq / m_paceLimit - (now - m_lastSubmit);
+				if(m_lastSubmit && remaining > 0)
+				{
+					SDL_DelayPrecise(uint64_t(double(remaining) * 1e9 / freq));
+					m_paceSleep = bx::getHPCounter() - now;
+				}
+			}
+			m_lastSubmit = now + m_paceSleep;
+		}
+
 		void AdvanceCapture()
 		{
 			auto& c = WorldCapture();
@@ -4446,8 +4484,13 @@ namespace
 						upload.pages, upload.reused, upload.terrainRects);
 					const double cpu = 1000000.0 / double(freq.QuadPart);
 					const double hp = 1000000.0 / fFreq;
+#ifdef _WIN32
+					const int foreground = GetForegroundWindow() == m_vSWAPCHAIN.nwh;
+#else
+					const int foreground = -1;
+#endif
 					fprintf(m_pFrameCSV, ",%d,%u,%u,%u,%u,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f"
-						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f,%u,%u,%u,%u,%u,%u,%u,%.0f,%.0f,%.0f\n",
+						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f,%u,%u,%u,%u,%u,%u,%u,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%u,%u,%u,%d,%u,%u,%.0f\n",
 						m_stallCompare, upload.bufferCopies, upload.pooledBuffers, upload.textureCreates,
 						frame.terrainBlocks, frame.game * cpu, frame.ui * cpu, frame.upload * cpu,
 						frame.terrainCheck * cpu, frame.terrainSelection * cpu, frame.terrainIndices * cpu,
@@ -4457,7 +4500,10 @@ namespace
 						upload.maxBufferBytes, upload.bufferCreation * hp, upload.releasedResources, m_uiQuads, unsigned(m_uiPrepared), frame.panelPrepare * cpu,
 						frame.poses, frame.missingPoses, frame.palettes, frame.paletteRows,
 						frame.rigidActorDraws, frame.playerDraws, frame.mountedFrames,
-						frame.mapLoad * cpu, frame.mapWait * cpu, frame.mapVisible * cpu);
+						frame.mapLoad * cpu, frame.mapWait * cpu, frame.mapVisible * cpu,
+						upload.flipWait * hp, upload.reuseWait * hp, upload.fenceWaits, upload.fenceDeferred,
+						upload.gpuFrame, upload.gpuUs, upload.submissions,
+						foreground, m_pacePeriod, m_paceLimit, m_paceSleep * hp);
 				}
 
 				if(!TPerfLaps().m_bEnabled)
@@ -4853,6 +4899,9 @@ namespace
 		int m_nPerfTest = 0;
 		UINT m_nDraws;
 		UINT m_nFastDraws;
+		bool m_pacingTest = false, m_pacingFixed = false;
+		int64_t m_paceStart = 0, m_lastSubmit = 0, m_paceSleep = 0;
+		unsigned m_pacePeriod = 0, m_paceLimit = 0;
 		bool m_stallCompare = false;
 		bool m_uploadCompare = false;
 		FILE *m_pFrameCSV = NULL;
