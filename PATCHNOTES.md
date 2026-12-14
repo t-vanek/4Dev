@@ -10,11 +10,52 @@
   <a href="INSTALLATION.md">Instalační návod</a>
 </p>
 
-**25. října – 13. prosince 2026 · Klient do verze GRAFIKA 4.8.2 · Server .NET**
+**25. října – 14. prosince 2026 · Klient do verze GRAFIKA 4.12 · Server .NET**
 
 Klient pro Windows přešel výhradně na **64 bitů**. Volitelný grafický režim přináší dynamické stíny, odrazy na vodě a pohyb vegetace. Běžné teleporty už neopakují úvodní scénu. Na dvou testovaných trasách se samotné načtení cílové mapy zkrátilo z 625–1 125 ms na 93–110 ms.
 
-[GRAFIKA 4.8.2](#grafika-482) · [Pro hráče](#pro-hrace) · [Přidáno](#novinky) · [Opraveno](#opravy) · [Výkon](#mereni) · [Odebráno](#odebrane-funkce) · [Server a nástroje](#provoz) · [Omezení](#limity) · [Historie](#zmeny)
+[GRAFIKA 4.12](#grafika-412) · [GRAFIKA 4.8.2](#grafika-482) · [Pro hráče](#pro-hrace) · [Přidáno](#novinky) · [Opraveno](#opravy) · [Výkon](#mereni) · [Odebráno](#odebrane-funkce) · [Server a nástroje](#provoz) · [Omezení](#limity) · [Historie](#zmeny)
+
+<a name="grafika-412"></a>
+
+## GRAFIKA 4.12 · Postavy, výstroj a stíny
+
+V moderním režimu DirectX 12 dopadá na blízké postavy venku jemné světlo od oblohy. Reaguje na natočení povrchu při animaci a se vzdáleností plynule slábne. Připojené části výstroje získaly široký odlesk. Zbroj, která je součástí modelu těla, používá stejné osvětlení jako postava.
+
+Blízké stíny lépe zachovávají úzké detaily. V záhybech oděvu se zmírnilo ztmavení způsobené okolním zastíněním (SSAO). Rozlišení stínových map i počet vzorků zůstaly stejné.
+
+### 4.11.1 · Oprava pádu při změně rozlišení
+
+Klient dokončí snímek před změnou rozlišení a nové rozměry kamery a rozhraní použije až po úspěšném přepnutí. Zachová směr pohledu i přiblížení. Opravili jsme také chybu v DirectX 12, při které mohla prázdná pozice pro texturu stále odkazovat na dříve použitou texturu.
+
+Ve hře prošla čtyři přepnutí mezi 3440 × 1440 a 1920 × 1080 s FXAA a SMAA. Ve verzi 4.12 zvládl samostatný test dalších 24 přepnutí na GPU a 24 na WARP bez validačních chyb. Při ztrátě grafického zařízení je stále nutný restart klienta.
+
+### 4.11 · Vyhlazování a přechody detailů
+
+V záložce **Grafika** můžeš vyhlazování vypnout nebo zvolit **FXAA** či **SMAA 1x**. Nízký profil ho nechává vypnuté, ostatní předvolby používají FXAA. Jména a rozhraní se vykreslují až po vyhlazení světa. Při pohybu kamery kolem hranice mezi dvěma úrovněmi detailů se modely méně často přepínají tam a zpět.
+
+Na profilu Ultra s limitem 144 FPS jsme pro každou metodu a rozlišení měřili tři minutové průchody po stejné trase kamery. Tabulka uvádí medián časů GPU na 99. percentilu (P99). Nižší hodnota je lepší.
+
+| Rozlišení | FXAA | SMAA 1x |
+|---|---:|---:|
+| 3440 × 1440 | 4,058 ms | 4,245 ms |
+| 1920 × 1080 | 2,767 ms | 2,584 ms |
+
+Při 3440 × 1440 přidalo SMAA na testovaném počítači 0,187 ms. Ve Full HD se výsledky mezi průchody překrývaly a dvě ze tří dvojic vyšly lépe pro FXAA. Z nižšího mediánu SMAA proto nelze vyvodit stálou výhodu.
+
+### 4.10 · Stíny při otáčení kamery
+
+Blízký stín stromu nebo jiného načteného statického objektu může zůstat na zemi i po otočení kamery mimo objekt. Opravili jsme také posun okrajů stínů a sjednotili stínování postav a připojených částí výstroje.
+
+### 4.9 · Terén a voda
+
+Terén se na slunci méně leskne. U opakujících se detailů povrchu se upravilo filtrování textur. Tam, kde ve vodě chybí odraz scény, se barva u obzoru řídí mlhou dané mapy.
+
+### Bezpečnost klienta a dokumentace
+
+- Z balíčku pro Windows jsme odstranili knihovnu DLL vydávající se za soubor `MON113.TAC`. Kontrola před nasazením ověřuje spustitelné soubory, importovaná data a všech 18 původních animací MON113 v archivu Gameforge.
+- Klient už nespouští příkazy z `Event.loc`, nestahuje vzdálené obrázky plášťů a nepoužívá globální zachytávání kláves. Omezili jsme cíle webových odkazů a odstranili nepoužívané součásti pro identifikaci hardwaru a odesílání pošty.
+- [Přehled projektu](README.md), [instalační návod](INSTALLATION.md) a poznámky k vydání jsou dostupné česky i anglicky. README upřesňuje komunitní cíl projektu.
 
 <a name="grafika-482"></a>
 
@@ -205,7 +246,7 @@ Na třetí trase trvalo načtení mapy **78 ms**. Celý první interval po telep
 
 - Při přepínání oken mohou ve verzi 4.7.6 přetrvávat krátké záseky. V prvním a posledním úseku dvouminutového porovnání jsme po změnách aktivního okna naměřili tři čekání nad 16,67 ms, nejdéle 39,02 ms. Při dalším přepínání po skončení porovnání dosáhlo jedno čekání 71,73 ms.
 - Průchod ve verzi 4.7.3 nezahrnoval jízdu. Diagnostika zaznamenala i modely bez platné animace nebo vazby na kostru. Počítadlo zahrnuje také objekty prostředí a samo neurčuje, zda byla na obrazovce vidět chyba.
-- Odrazy vody využívají obraz dostupný v záběru. Stíny vycházejí z geometrie viditelné pro kameru. Objekty mimo záběr proto mohou v odrazu nebo stínu chybět.
+- Odrazy vody využívají obraz dostupný v záběru. Mimo záběr se do výpočtu stínů přidávají jen načtené statické objekty a pouze v blízké stínové mapě.
 - Část obsahu Goru, včetně vybraných misí a obrany Moraye, je rekonstruovaná. Úplná shoda s referenční verzí a všechny průchody po restartu serveru zůstávají neověřené.
 
 <a name="zmeny"></a>
@@ -223,5 +264,8 @@ Na třetí trase trvalo načtení mapy **78 ms**. Celý první interval po telep
 | 13. 12. | GRAFIKA 4.7.3, načítání mapy a navigace | `00a7c92` |
 | 13. 12. | GRAFIKA 4.7.4 až 4.7.6, synchronizace GPU a měření tempa snímků | `e60d7de` |
 | 13. 12. | GRAFIKA 4.8 až 4.8.2, grafické profily a nastavení rozhraní | `1106335` |
+| 13. 12. | České a anglické návody, přehled změn 4.8.2 a komunitní cíl | `e319855` `f8e4633` |
+| 14. 12. | Odstranění rizikových součástí klienta a kontrola balíčku pro Windows | `8fa6819` |
+| 14. 12. | GRAFIKA 4.9 až 4.12, terén, voda, stíny, SMAA, změna rozlišení a osvětlení postav | `fc78981` |
 
 Podklady k ověření zahrnují [audit klienta x64](Client/X64-AUDIT.md), [postup měření grafiky](Client/BUILD-CMAKE.md), [audit úkolů Goru](Gameforge/gor-full-audit.json), [stav obnovy herního obsahu](Gameforge/baseline-readiness.json) a [návod k nasazení](INSTALLATION.md).

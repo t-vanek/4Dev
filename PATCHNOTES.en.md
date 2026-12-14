@@ -10,11 +10,52 @@
   <a href="INSTALLATION.en.md">Installation guide</a>
 </p>
 
-**October 25 – December 13, 2026 · Client through GRAFIKA 4.8.2 · .NET server**
+**October 25 – December 14, 2026 · Client through GRAFIKA 4.12 · .NET server**
 
 The Windows client now runs exclusively on **64-bit systems**. The optional modern graphics mode adds dynamic shadows, water reflections and wind animation for vegetation. Regular teleports no longer replay the opening cutscene. On two tested routes, loading the destination map alone took 93–110 ms, down from 625–1,125 ms.
 
-[GRAFIKA 4.8.2](#grafika-482) · [For players](#notes-players) · [Added](#notes-added) · [Fixed](#notes-fixed) · [Performance](#notes-performance) · [Removed](#notes-removed) · [Servers and tools](#notes-servers) · [Limitations](#notes-limits) · [History](#notes-history)
+[GRAFIKA 4.12](#grafika-412) · [GRAFIKA 4.8.2](#grafika-482) · [For players](#notes-players) · [Added](#notes-added) · [Fixed](#notes-fixed) · [Performance](#notes-performance) · [Removed](#notes-removed) · [Servers and tools](#notes-servers) · [Limitations](#notes-limits) · [History](#notes-history)
+
+<a name="grafika-412"></a>
+
+## GRAFIKA 4.12 · Characters, equipment and shadows
+
+In modern DirectX 12 mode, nearby characters outdoors receive soft light from the sky. The lighting follows the animated surface and fades with distance. Attached equipment gets a broad sky reflection. Armor built into the body mesh shares the character's lighting.
+
+Nearby shadows retain finer details. Ambient occlusion (SSAO) darkens clothing folds less aggressively. Shadow map resolution and sample counts remain unchanged.
+
+### 4.11.1 · Crash fix when changing resolution
+
+The client finishes the frame before switching resolution and updates the camera and interface dimensions only after the switch succeeds. It preserves the viewing direction and zoom level. We also fixed a DirectX 12 issue where an empty texture slot could still reference a previously used texture.
+
+The live client completed four switches between 3440 × 1440 and 1920 × 1080 with FXAA and SMAA. In 4.12, a separate test completed another 24 switches on the GPU and 24 on WARP without validation errors. Losing the graphics device still requires a client restart.
+
+### 4.11 · Antialiasing and model detail transitions
+
+In the **Grafika** (Graphics) tab, choose **FXAA**, **SMAA 1x** or turn antialiasing off. Low keeps it off and the other presets use FXAA. Names and the interface render after world antialiasing. Models switch back and forth less often when the camera moves near a detail threshold.
+
+We measured three one-minute runs per method and resolution on the same camera path with the Ultra preset and a 144 FPS cap. The table shows the median of the three 99th-percentile GPU times (P99). Lower is better.
+
+| Resolution | FXAA | SMAA 1x |
+|---|---:|---:|
+| 3440 × 1440 | 4.058 ms | 4.245 ms |
+| 1920 × 1080 | 2.767 ms | 2.584 ms |
+
+At 3440 × 1440, SMAA added 0.187 ms on the test machine. At 1080p the ranges overlapped and FXAA performed better in two of the three pairs. The lower median for SMAA at 1080p does not establish a consistent advantage.
+
+### 4.10 · Shadows when turning the camera
+
+A nearby shadow can remain on the ground when a tree or another loaded static object moves out of view. We also corrected an offset along shadow edges and aligned the shading of characters and attached equipment.
+
+### 4.9 · Terrain and water
+
+Terrain reflects less glare in sunlight. We adjusted texture filtering for repeating surface details. Where a scene reflection is unavailable, the water near the horizon picks up the map's fog color.
+
+### Client security and documentation
+
+- We removed a DLL disguised as `MON113.TAC` from the Windows package. Pre-deployment checks verify executables, imported assets and all 18 original MON113 animations in the Gameforge archive.
+- The client no longer runs commands from `Event.loc`, downloads remote cloak images or installs a global keyboard hook. We restricted web link destinations and removed unused hardware identification and email components.
+- The [project overview](README.en.md), [installation guide](INSTALLATION.en.md) and release notes are available in Czech and English. The README clarifies the project's community goal.
 
 <a name="grafika-482"></a>
 
@@ -205,7 +246,7 @@ The **original 524 ms stall** occurred in version 4.7.1. It did not recur on ret
 
 - Switching windows can still cause brief stalls in version 4.7.6. During the first and last intervals of the two-minute comparison, three waits exceeded 16.67 ms after focus changes. The longest lasted 39.02 ms. Further window switching after the comparison produced one wait of 71.73 ms.
 - The 4.7.3 run did not cover riding. Diagnostics also recorded models without a valid animation or skeleton binding. The counter includes environmental objects, so the count alone cannot establish whether a defect was visible on screen.
-- Water reflections use the image visible on screen. Shadows depend on geometry visible to the camera. Objects outside the view may be missing from reflections or shadows.
+- Water reflections use what is visible on screen. Only loaded static objects can cast additional shadows from outside the camera view, and only in the near shadow map.
 - Some Gor content, including selected missions and Moray's defense, is reconstructed. Full parity with the reference version and all playthroughs after a server restart remain unverified.
 
 <a name="notes-history"></a>
@@ -223,5 +264,8 @@ The **original 524 ms stall** occurred in version 4.7.1. It did not recur on ret
 | Dec 13 | GRAFIKA 4.7.3, map loading and navigation | `00a7c92` |
 | Dec 13 | GRAFIKA 4.7.4 through 4.7.6, GPU synchronization and frame pacing benchmarks | `e60d7de` |
 | Dec 13 | GRAFIKA 4.8 through 4.8.2, graphics profiles and interface settings | `1106335` |
+| Dec 13 | Czech and English guides, 4.8.2 release notes and community goal | `e319855` `f8e4633` |
+| Dec 14 | Windows client cleanup and package verification | `8fa6819` |
+| Dec 14 | GRAFIKA 4.9 through 4.12, terrain, water, shadows, SMAA, resolution changes and character lighting | `fc78981` |
 
 Supporting documentation includes the [x64 client audit](Client/X64-AUDIT.md), [graphics benchmark guide](Client/BUILD-CMAKE.md), [Gor quest audit](Gameforge/gor-full-audit.json), [game content restoration status](Gameforge/baseline-readiness.json) and [installation guide](INSTALLATION.en.md).
