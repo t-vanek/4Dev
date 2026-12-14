@@ -38,8 +38,6 @@ set(EngineLib_SOURCES
     TDynamicBillboard.cpp
     TMath.cpp
     TMiniAudio.cpp
-    TModuleProtector.cpp
-    TNICEventSink.cpp
     TProfile.cpp
     TShow.cpp
 )

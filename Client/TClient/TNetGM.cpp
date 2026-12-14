@@ -170,7 +170,6 @@ int CTClientWnd::OnGM_BACKTO_LOGIN()
 		}
 	}
 
-	theApp.m_TNICEventSink.ReleaseTEVENT();
 
 	return TERR_NONE;
 }

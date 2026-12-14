@@ -95,6 +95,8 @@ Vyberte svůj systém. V obou případech začněte v kořenové složce projekt
 
 ### Windows
 
+Pro nasazení je potřeba Python 3.11 nebo novější. Před kopírováním klienta se automaticky spustí bezpečnostní kontrola.
+
 ```powershell
 .\Client\build.ps1 -Deploy
 Set-Location Game
@@ -102,6 +104,7 @@ Set-Location Game
 ```
 
 Skript ověří sestavený x64 klient a zkopíruje ho do `Game\x64`. Hru spouštějte ze složky `Game` s běžnými uživatelskými právy.
+Pro distribuci vytvořte ze složky repozitáře samostatný balík pomocí `.\scripts\Verify-ClientSecurity.ps1 -PackageDirectory build\client-release`. Zvolte dosud neexistující cílovou složku. Pracovní složka `Game` obsahuje navíc historické komponenty a místní nastavení.
 Další možnosti najdete v [návodu k sestavení klienta](Client/BUILD-CMAKE.md).
 
 Přihlaste se jako **`test`** s heslem **`test123`**.

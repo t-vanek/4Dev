@@ -15,5 +15,7 @@ $out = Join-Path $root 'build\launcher-x64'
 dotnet publish "$root\Tools\TLauncher.Wpf\TLauncher.Wpf.csproj" -c $Configuration -r "win-$Platform" --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $out
 if ($LASTEXITCODE) { throw 'Launcher publish failed.' }
 if ($Deploy) {
+    & python -I "$PSScriptRoot/client_security.py" --launcher "$out\TLauncher.Wpf.exe"
+    if ($LASTEXITCODE) { throw 'Launcher security check failed.' }
     Copy-Item -LiteralPath "$out\TLauncher.Wpf.exe" -Destination "$root\Game\TLauncher.Wpf.exe"
 }

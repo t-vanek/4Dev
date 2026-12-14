@@ -7,7 +7,6 @@ class CTSystemInfo
 public:
 	// System Information
 	CString		m_strDirectXVersion;
-	CString		m_strMachineName;
 	CString		m_strOSEnglish;
 	CString		m_strLanguages;
 	CString		m_strBIOS;

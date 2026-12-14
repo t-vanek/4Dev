@@ -95,6 +95,8 @@ Choose your operating system. Start in the repository root in either case.
 
 ### Windows
 
+Deployment requires Python 3.11 or later. The security checks run before copying the client.
+
 ```powershell
 .\Client\build.ps1 -Deploy
 Set-Location Game
@@ -102,6 +104,7 @@ Set-Location Game
 ```
 
 The script verifies the x64 client and copies it to `Game\x64`. Launch it from `Game` with your regular user permissions.
+For distribution run `.\scripts\Verify-ClientSecurity.ps1 -PackageDirectory build\client-release` from the repository root. Choose a new destination. The working directory `Game` also contains historical components and local settings.
 See the [client build guide](Client/BUILD-CMAKE.md) for more options.
 
 Sign in as **`test`** with the password **`test123`**.

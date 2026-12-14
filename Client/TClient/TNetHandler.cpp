@@ -1,7 +1,6 @@
 ﻿#include "stdafx.h"
 #include "TClient.h"
 #include "TClientWnd.h"
-#include "TMiniDump.h"
 
 int CTClientWnd::OnCS_LOGIN_ACK( CTachyonSession *pSession, CPacket *pPacket)
 {
@@ -52,30 +51,8 @@ int CTClientWnd::OnCS_LOGIN_ACK( CTachyonSession *pSession, CPacket *pPacket)
 	CTClientApp::m_dCurDate = CTClientApp::m_dAppDate;
 	//m_bResetTick = TRUE;
 
-	theApp.m_dwUserID = m_dwUserID;
-	theApp.m_dwPrmPCROOM = m_dwPrmPCROOM;
-
 	if( bResult == LR_SUCCESS || bResult == LR_NEEDAGREEMENT )
 	{
-//		m_pTNet->m_bLock = FALSE;
-
-		TFrame* pFRAME = m_TNet.FindFrame(ID_FRAME_LOGIN_NEW);
-		TComponent* pEditID = pFRAME->FindKid(ID_CTRLINST_ID);
-
-#ifdef USE_XTRAP
-		if( CTNationOption::INSTALL_XTRAP )
-		{
-			XTrap_C_SetUserInfo(
-				(CHAR*)(LPCSTR)pEditID->m_strText,	//UserID,
-				"",									//ServerName,
-				"",									//CharacterName,
-				"",									//CharacterClass,
-				0);									//CharacterLevel
-		}
-#endif
-
-		CTMiniDump::SetLogID((LPCSTR)pEditID->m_strText);
-
 		if( bResult == LR_NEEDAGREEMENT )
 			OnAgreementPage();
 		else if( m_bRelogin )

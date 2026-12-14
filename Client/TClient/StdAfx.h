@@ -21,17 +21,12 @@
 #include <tlhelp32.h>
 #include <dxdiag.h>
 #include <strsafe.h>
-#include <winsvc.h>
 
-//#define USE_HWID_AUTH // Toggle HWID Auth support, comment-out to disable. 
 
 #ifdef TEST_MODE
 #include <conio.h>
 #endif
 
-#ifdef USE_XTRAP
-#include <XTrap4Client.h>
-#endif
 
 #include <T3D.h>
 #include <CSProtocol.h>

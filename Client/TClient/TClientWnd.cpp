@@ -48,7 +48,6 @@
 #include "TPetMakeDlg.h"
 #include "TPetManageDlg.h"
 #include "TGUIPosition.h"
-#include "TMailSender.h"
 #include "TCandidateFrame.h"
 #include "THelpFrame.h"
 #include "TCraftQuestDlg.h"
@@ -81,7 +80,6 @@
 #include "TChatCommander.h"
 #include "TSettingFrame.h"
 #include "TWorldEffects.h"
-#include "TWebCashShopDlg.h"
 #include "TTournamentEvent.h"
 #include "TTournamentSelectWinner.h"
 #include "TTournamentGage.h"
@@ -101,7 +99,6 @@
 #include "TChallengeItem.h"
 #include <iostream> 
 #include <comdef.h> 
-#include <Wbemidl.h> 
 #include <string.h> 
 #include <windows.h> 
 #include <tchar.h> 
@@ -149,7 +146,6 @@
 #include "TQuestNewDlg.h"
 #include "GuildSkillsDlg.h"
 #include "ArenaRanking.h"
-#pragma comment(lib, "wbemuuid.lib") 
 
 #define FILENAME ".\\Tcd\\TRace.tcd"
 
@@ -665,35 +661,16 @@ void CTClientWnd::OnERROR( int nERROR)
 
 		switch( nERROR )
 		{
-		case TERR_CONNECT_FAILED		:
-			
-
+		case TERR_CONNECT_FAILED:
+			dwMsgID = TSTR_CONNECT_FAILED;
+#ifdef _WIN32
+			if (m_bKeyDownCAD)
 			{
-				dwMsgID = TSTR_CONNECT_FAILED;
-
-
-
-
-
-
-
-#ifdef KEYHOOK_CTRLALTDEL
-				// Keydown Error Message ( Contorl + Alt + Delete ).
-				if( theApp.m_bKeyDownCAD )
-				{
-                    dwMsgID = TSTR_KEYDOWN_CAD;
-					theApp.m_bKeyDownCAD = FALSE;
-				}
-#endif/*
-#ifdef NEW_IF
-				CTGaugePannel* pTGaugePannel = static_cast<CTGaugePannel*>(m_MainGame.m_vTFRAME[TFRAME_GAUGE]);
-
-				if(m_MainGame.m_vTOPTION.m_bAutoHelp && m_MainGame.m_bLastSVR == SVR_MAP && m_MainGame.m_pSESSION)
-					pTGaugePannel->DisconnectGaugeReset();
-				
-#endif*/
-				break;
+				dwMsgID = TSTR_KEYDOWN_CAD;
+				m_bKeyDownCAD = FALSE;
 			}
+#endif
+			break;
 		case TERR_LOGIN_NOID			: dwMsgID = TSTR_LOGIN_ID; break;
 		case TERR_DUP_CONNECT			: dwMsgID = TSTR_DUPLICATE_CONNECT; break;
 		case TERR_INVALID_VERSION		: dwMsgID = TSTR_INVALID_VERSION; break;
@@ -1077,9 +1054,6 @@ void CTClientWnd::InitResource( CString strGroupID,
 		ID_FRAME_COLOR,						//TFRAME_COLOR_PICKER
 		ID_FRAME_FAME_BASE,					//TFRAME_FAME_BASE
 		//ID_FRAME_RANK_INFO,					//TFRAME_RANK_INFO
-//#ifdef ADD_WEB_CASHSHOP
-//		ID_FRAME_ITEM_CASH_SHOP_WEB,		//TFRAME_WEB_CASHSHOP
-//#endif
 #ifdef ADD_TOURNAMENT
 		ID_FRAME_TOURNAMENT_EVENT,			//TFRAME_TOURNAMENT_EVENT
 		ID_FRAME_TOURNAMENT_GAUGE,			//TFRAME_TOURNAMENT_GAGE
@@ -1620,9 +1594,6 @@ void CTClientWnd::InitResource( CString strGroupID,
 		case TFRAME_COLOR_PICKER				: m_MainGame.m_vTFRAME[i] = new CTColorPicker( &m_MainGame, pDESC); break;
 		case TFRAME_FAME_BASE					: m_MainGame.m_vTFRAME[i] = new CTFameBaseDlg( &m_MainGame, pDESC, m_pTParser ); break;
 	 	//case TFRAME_RANK_INFO					: m_MainGame.m_vTFRAME[i] = new CTCharRankInfoDlg( &m_MainGame, pDESC ); break;
-//#ifdef ADD_WEB_CASHSHOP
-//		case TFRAME_WEB_CASHSHOP				: m_MainGame.m_vTFRAME[i] = new CTWebCashShopDlg( &m_MainGame, pDESC ); break;
-//#endif
 #ifdef ADD_TOURNAMENT
 		case TFRAME_TOURNAMENT_EVENT			: m_MainGame.m_vTFRAME[i] = new CTTournamentEvent( &m_MainGame, pDESC ); break;
 		case TFRAME_TOURNAMENT_GAGE				: m_MainGame.m_vTFRAME[i] = new CTTournamentGage( &m_MainGame, pDESC, m_pTParser, &m_MainGame); break;
@@ -2071,7 +2042,6 @@ void CTClientWnd::InitResource( CString strGroupID,
 
 	m_TNet.DefaultPosition( CTClientUIBase::m_vDefaultBASIS, FALSE );
 	m_TNet.ResetPosition();
-	m_TNet.LoadCAURL();
 
 	if( CTNationOption::ENGLISH )
 	{
@@ -2697,9 +2667,6 @@ void CTClientWnd::InitUI( BOOL bResetOnlyPosition)
 		{ TBASISPOINT_CENTER_MIDDLE, ID_CTRLINST_SHOP }, //TFRAME_COLOR_PICKER
 		{ TBASISPOINT_LEFT_MIDDLE, ID_CTRLINST_CHAR_INFO }, //TFRAME_FAME_BASE
 		//{ TBASISPOINT_LEFT_MIDDLE, ID_CTRLINST_CHAR_INFO},	//TFRAME_RANK_INFO
-//#ifdef ADD_WEB_CASHSHOP
-//		{ TBASISPOINT_LEFT_MIDDLE, ID_CTRLINST_CHAR_INFO},	//TFRAME_WEB_CASHSHOP
-//#endif
 #ifdef ADD_TOURNAMENT
 	//	{ TBASISPOINT_CENTER_MIDDLE, ID_CTRLINST_CHAR_INFO},	//TFRAME_TOURNAMENT_ENTRY
 	//	{ TBASISPOINT_CENTER_MIDDLE, ID_CTRLINST_CHAR_INFO},	//TFRAME_TOURNAMENT_ENTRY_LIST
@@ -2854,9 +2821,6 @@ void CTClientWnd::InitUI( BOOL bResetOnlyPosition)
 		{ FALSE, TRUE, TRUE}, //TFRAME_COLOR_PICKER
 		{ FALSE, TRUE, TRUE},					//TFRAME_FAME_BASE
 		//{ FALSE, TRUE, TRUE},					//TFRAME_RANK_INFO
-//#ifdef ADD_WEB_CASHSHOP
-//		{ FALSE, TRUE, TRUE },					//TFRAME_WEB_CASHSHOP
-//#endif
 #ifdef ADD_TOURNAMENT
 		//{ FALSE, TRUE, TRUE}, // TFRAME_TOURNAMENT_ENTRY
 		//{ FALSE, TRUE, TRUE}, // TFRAME_TOURNAMENT_ENTRY_LIST
@@ -3824,9 +3788,9 @@ BYTE CTClientWnd::AddTCUSTOMCLOAKTEX(WORD wID)
 	CTClientWnd* pMainWnd = CTClientWnd::GetInstance();
 	LPTRENDERDEVICE pDevice = pMainWnd->m_Device.m_pDevice;
 
-	LPTTEXTURE pTex;
-
-	D3DXCreateTextureFromFile(pDevice,strPath,&pTex);		
+	LPTTEXTURE pTex = NULL;
+	if (FAILED(D3DXCreateTextureFromFile(pDevice, strPath, &pTex)) || !pTex)
+		return FALSE;
 
 	LPTEXTURESET pTextureSet = new TEXTURESET;
 	CT3DTexture *pT3DTEX = new CT3DTexture();
@@ -3835,12 +3799,8 @@ BYTE CTClientWnd::AddTCUSTOMCLOAKTEX(WORD wID)
 	pT3DTEX->m_bEnabled = TRUE;
 	pTextureSet->PushTexturePtr(pT3DTEX);
 
-	if( pTex )
-	{
-		CTClientCustomCloak::m_mapTCUSTOMCLOAKTEX.insert( MAPTCUSTOMCLOAKTEX::value_type( wID, pTextureSet ) );
-		return TRUE;
-	}
-	return FALSE;
+	CTClientCustomCloak::m_mapTCUSTOMCLOAKTEX.insert( MAPTCUSTOMCLOAKTEX::value_type( wID, pTextureSet ) );
+	return TRUE;
 }
 
 CString CTClientWnd::ReadString( CFile *pFILE)
@@ -5233,6 +5193,18 @@ void CTClientWnd::OnSysKeyUp( UINT nChar, UINT nRepCnt, UINT nFlags)
 
 void CTClientWnd::OnKeyDown( UINT nChar, UINT nRepCnt, UINT nFlags)
 {
+#ifdef _WIN32
+	// Only handle a shortcut delivered to this window by the SDL event loop.
+	if (nChar == VK_DELETE && (nFlags & KF_ALTDOWN) && !(nFlags & KF_REPEAT) &&
+		IsForeground() && (CTachyonInput::IsKeyDown(VK_LCONTROL) || CTachyonInput::IsKeyDown(VK_RCONTROL)))
+	{
+		if (CTClientSession* session = m_MainGame.GetSession())
+		{
+			session->SendCS_WINLDISC_REQ();
+			m_bKeyDownCAD = TRUE;
+		}
+	}
+#endif
 	CTachyonWnd::OnKeyDown( nChar, nRepCnt, nFlags);
 }
 
@@ -6081,12 +6053,6 @@ void CTClientWnd::OnAgreementPage()
 }
 
 // Web pages (cash shop, account) open in the system browser.
-void CTClientWnd::OpenURL( const CString& strURL)
-{
-	if(!strURL.IsEmpty())
-		CTWindow::OpenURL(strURL);
-}
-
 CString CTClientWnd::CaptureIMG()
 {
 	static DWORD dwTick = 0;
@@ -6519,86 +6485,6 @@ int CTClientWnd::CheckComment( LPCSTR str)
 
 	return 1;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/*void CTClientWnd::CheckInvalidUser(const CString& strUserID)
-{
-	static BOOL bNeedChk = TRUE;
-
-	if( !bNeedChk )
-		return;
-
-	bNeedChk = FALSE;
-
-	VECTORSTRING vDoubtProcs;
-	if( CheckProcess(&vDoubtProcs) )
-		return;
-
-	CString strSubject;
-	strSubject = "Warning : (" + strUserID + ") is using the hack application.";
-
-	CString strText = "User id : " + strUserID + "\n";
-	strText += "Doubt process : ";
-	for(INT i=0; i<INT(vDoubtProcs.size()); ++i)
-		strText += vDoubtProcs[i] + " ";
-	
-	strText += "  ";
-
-	CTMailSender MailSender;
-	MailSender.SetMailServer("mail.zemiinc.co.kr");
-	MailSender.SetSender("none", (LPCSTR)strUserID);
-	MailSender.SetReceiver("4sbug@zemiinc.co.kr", "4sbug");
-	MailSender.SetSubject((LPCSTR)strSubject);
-	MailSender.SetMessage((LPCSTR)strText);
-	MailSender.SendMail();
-}*/
-
 
 void CTClientWnd::OpenSecurityWindow()
 {

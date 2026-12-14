@@ -1,9 +1,5 @@
 ﻿#pragma once
 
-#ifdef USE_HS
-#include <HShield.h>
-#include <HSUpChk.h>
-#endif
 
 #include "Outro.h"
 #include "MacroProtection.h"
@@ -26,16 +22,12 @@ public:
 	static CString GetSHA1String(const CString& strSTRING);
 	static CString GetSHA512String(const CString& strString);
 
-	static bool GetSafeMainPos(int& outMap, float& outX, float& outY);
-	static bool GetSafeMainTarget(CString& outType, unsigned int& outID);
 
 	static VOID SplitMoney( INT64 dwPrice, DWORD *pbRune, DWORD *pbLuna, DWORD *pbCron);
 	static VOID AddUpMoney( INT64* pPrice, DWORD dwRune, DWORD dwLuna, DWORD dwCron);
 	static CString MakeMoneyStr(INT64 dwPrice);
 	static CString MakeMoneyStr(DWORD dwRune, DWORD dwLuna, DWORD dwCron);
 
-	static DWORD WINAPI _OpenWebsiteSafely( LPVOID lpParam);
-	static void OpenWebsiteSafely();
 	// Option calculator
 	static BYTE GetMapDETAILOption();
 	static BYTE GetMapSHADOWOption();
@@ -158,7 +150,6 @@ public:
 	VTPARTY m_vTPARTY;									// Party pool
 	BYTE m_bPartyItemType;								// Party item type
 
-	CString m_strMACAddr;								// Mac Address
 	CTClientUIBase *m_vTGAUGEFRAME[TGAUGE_FRAME_COUNT];	// Gauge set host
 	CTClientUIBase *m_vTFRAME[TFRAME_COUNT];			// UI pool
 
@@ -579,7 +570,6 @@ public:
 	VTTASSISTANT m_vTASSISTANT;
 	void ClearTASSITANT();
 	void SortTASSITANT();
-	CString GetWMIValue(char* type,wchar_t *value);
 	void ResetPopupMenu();
 	void SetMsgMenuBlinkMail(BYTE bStatus);
 	void SetMsgMenuBlinkCD(BYTE bStatus);
@@ -2895,9 +2885,6 @@ public:
 	int OnCS_RESETCLOAK_ACK( CTachyonSession *pSession, CPacket *pPacket);
 
 	int OnCS_CASHSHOPSTOP_ACK( CTachyonSession *pSession, CPacket *pPacket);
-#ifdef USE_HS
-	int OnCS_HACKSHIELD_ACK( CTachyonSession *pSession, CPacket * pPacket);
-#endif
 	int UpdateAuctionList( CPacket* pPacket );
 
 	int OnCS_AUCTIONFIND_ACK( CTachyonSession *pSession, CPacket *pPacket );

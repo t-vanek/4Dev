@@ -4,9 +4,6 @@
 #include "TClientGame.h"
 #include "SHA1.h"
 
-#ifdef USE_HWID_AUTH 
-#include "HwidManager.h" 
-#endif
 
 void CTClientWnd::SendLoginRequest()
 {
@@ -28,9 +25,9 @@ void CTClientWnd::SendCS_LOGIN_REQ(CString fixedUserID, CString fixedPassword, D
 
 	WORD wVersion = TVERSION;
 	// Only the automatic return from the map carries the previous login's one-use proof.
-	CString Zombie3 = m_bRelogin ? m_strLoginResumeToken : CString();
-	CString Zombie2 = 0;
-	CString Zombie1 = 0;
+	const CString resumeToken = m_bRelogin ? m_strLoginResumeToken : CString();
+	// Reserved string fields keep their positions in CS_LOGIN_REQ.
+	const CString reserved;
 
 	INT64 llChecksum;
 	INT64 key = 0x336c3aebf71a8b08;
@@ -48,14 +45,13 @@ void CTClientWnd::SendCS_LOGIN_REQ(CString fixedUserID, CString fixedPassword, D
 
 	vMSG.SetID(CS_LOGIN_REQ)
 		<< wVersion
-		<< Zombie3
+		<< resumeToken
 		<< fixedPassword
-		<< Zombie1
-		<< Zombie2
+		<< reserved
+		<< reserved
 		<< fixedUserID
 		<< theApp.m_dlCheckFile
 		<< llChecksum;
-	//<< strProccessorID;
 
 	if (CTNationOption::MODIFY_DIRECTLOGIN)
 		vMSG << dwSiteCode;

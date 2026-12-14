@@ -15,7 +15,6 @@ set(TClient_SOURCES
     CSSenderAll.cpp
     Curse.cpp
     GuildSkillsDlg.cpp
-    HwidManager.cpp
     MacroProtection.cpp
     Outro.cpp
     SHA1.cpp
@@ -89,7 +88,6 @@ set(TClient_SOURCES
     TClientMoveObj.cpp
     TClientMsgBox.cpp
     TClientNET.cpp
-    TClientNICEventSink.cpp
     TClientNpc.cpp
     TClientNumber.cpp
     TClientObjBase.cpp
@@ -178,7 +176,6 @@ set(TClient_SOURCES
     TMailListFrame.cpp
     TMailRecvDlg.cpp
     TMailSendDlg.cpp
-    TMailSender.cpp
     TMaintainPannel.cpp
     TMainUI.cpp
     TMessengerBase.cpp
@@ -299,7 +296,6 @@ target_link_libraries(TClient PRIVATE
 )
 if(WIN32)
     target_link_libraries(TClient PRIVATE
-        HwidLib
         dxguid strmiids
         advapi32 imm32 version dbghelp psapi
     )
@@ -331,6 +327,15 @@ if(WIN32)
     set(_client_ready VerifyClient)
 endif()
 if(TCLIENT_DEPLOY_TO_GAME)
+    if(WIN32)
+        find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+        add_custom_target(VerifyClientSecurity
+            COMMAND "${Python3_EXECUTABLE}" -I "${TCLIENT_ROOT}/scripts/client_security.py"
+                --client "$<TARGET_FILE:TClient>"
+            DEPENDS VerifyClient
+            VERBATIM)
+        set(_client_ready VerifyClientSecurity)
+    endif()
     add_custom_target(DeployClient ALL
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${_client_dir}"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:TClient>" "${_client_dir}/TClient.exe"
@@ -371,8 +376,7 @@ if(NOT WIN32)
     endforeach()
     string(APPEND _TRES "\nextern const TWINCOMPAT_RESOURCE g_vTWINCOMPAT_RESOURCE[] = {\n${_TRES_TABLE}\t{ NULL, 0, NULL, 0 } };\n")
     file(CONFIGURE OUTPUT "${TClient_RESOURCES_CPP}" CONTENT "${_TRES}" @ONLY)
-    # The hardware ID's hash (HwidLib has it on Windows).
-    target_sources(TClient PRIVATE "${TClient_RESOURCES_CPP}" __Sha256.cpp)
+    target_sources(TClient PRIVATE "${TClient_RESOURCES_CPP}")
 endif()
 
 # Resources are Korean (Culture=0x0412).

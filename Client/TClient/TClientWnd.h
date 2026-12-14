@@ -62,6 +62,9 @@ public:
 
 	DWORD m_dwLoginDelay;
 	BYTE m_bAutoLogin;
+#ifdef _WIN32
+	bool m_bKeyDownCAD = false;
+#endif
 	BYTE m_bRelogin;
 	BYTE m_bLoadCustomUI;		// InitUI() reset the frames to default: re-apply the saved layout on the next world entry
 
@@ -84,7 +87,6 @@ public:
 	CTClientSession *GetIdleSession();
 	DWORD GetTClientTickCount();
 	CString CaptureIMG();
-	void OpenURL( const CString& strURL);
 	void SetCursor();
 	BOOL IsLoading();
 	void OnAgreementPage();
@@ -322,7 +324,6 @@ public:
 
 	static int CheckCharID( LPCSTR str);
 	static int CheckComment( LPCSTR str);
-	BOOL CheckProcess(VECTORSTRING* pOutDoubtProcs=NULL);
 
 	// Utility function
 	CString ReadString( CFile *pFILE);

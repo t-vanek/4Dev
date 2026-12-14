@@ -7,6 +7,32 @@
 > Derived by cross-referencing the running assets against the indexed source tree
 > (codebase-memory project `E-Projects-4Story-Araz-4ever`). File:line refs are from that tree.
 
+## Windows distribution
+
+From the repository root, after deploying the client with Python 3.11+ available, run
+
+```powershell
+.\scripts\Verify-ClientSecurity.ps1
+.\scripts\Verify-ClientSecurity.ps1 -PackageDirectory build\client-release
+.\scripts\Verify-ClientSecurity.ps1 -VerifyPackage build\client-release
+python -B scripts/test_client_security.py
+```
+
+Choose a new package directory outside Game. Verify it before first launch, since the game
+writes settings and logs during play. The package uses Client/package.ini with a local
+patch endpoint at 127.0.0.1 port 3716. Direct client login uses port 4816.
+GameGuard, HShield, the old uninstaller, TClientMP.mpc, URL.txt, local screenshots, logs and dumps
+remain outside the package. Keep these files out of any manual distribution too.
+
+The Windows deploy target checks the candidate executable and package inputs. It rejects
+unknown executable types, PE images inside data and unreviewed literal URL hosts in
+executables and configuration. It checks imported assets against the client import manifest
+with the later Gor quest repair and the x64 executable replacement accounted for.
+The standalone MON113.TAC is prohibited. Its 18 original animations are verified in
+GameforgeOriginal_TClientA.TAC against Gameforge/reference.json. Build comparisons and
+static checks assume trusted local build outputs and manifests. They do not authenticate
+future launcher downloads.
+
 ## TL;DR — the five loader subsystems
 
 Almost every file in `Game/` is owned by one of five subsystems. Learn these and the rest follows:
@@ -177,10 +203,12 @@ Wiring:
 
 ---
 
-## 6. Encrypted config — `4storyEU.ini`
+## 6. Legacy GameGuard configuration
 
-| File | Owner | Notes |
-|---|---|---|
+The two copies of `4storyEU.ini` belong to GameGuard. TClient reads `config.ini`.
+The distribution check excludes both the top-level legacy file and the GameGuard directory.
+
+---|---|---|
 | `4storyEU.ini` (1058 B, binary/encrypted) | **nProtect GameGuard**, NOT 4Story code | An identical 1058-byte `4StoryEU.ini` lives inside `GameGuard/` next to the nProtect modules. It is GameGuard's encrypted per-game config; decryption is inside the closed-source module — **no decryption code in this repo**. The only source linkage is the product string `"4StoryEU"` passed to `new CNPGameLib("4StoryEU")` (`TClient.cpp:399`), inside an `#ifdef USE_GG` block that is commented out. |
 
 > The CLAUDE.md description of `4storyEU.ini` as "the main client config" is misleading for this
@@ -199,14 +227,23 @@ Wiring:
 
 ---
 
-## 8. Anti-cheat packages (both COMPILED OUT in this build)
+## 8. Client security and external services
 
-| Package | Files | Source integration | Status |
-|---|---|---|---|
-| **nProtect GameGuard** | `GameGuard/` (`GameMon*.des`, `npggNT*.des`, `npsc.des`, `*.erl`, `event.erv`, `GameGuard.ver`, `Splash.jpg`, encrypted `4StoryEU.ini`, `update/`) + top-level `GameGuard.des` | Wrapper `CNPGameLib` (`Lib/3rdParty/NPGame/NPGameLib.h`); driven from `TClient.cpp` (`NPGameMonCallback` `:50`, `new CNPGameLib("4StoryEU")` `:399`, `SetHwnd` `:622`). Server side `Lib/3rdParty/NPGame/Server/ggsrv25.h` | Entire block is `#ifdef USE_GG` **and commented out** — ships but not started |
-| **AhnLab HackShield** | `HShield/` (`EHSvc.dll`, `V3Hunt/V3InetGS/v3pro32s.dll`, `AhnUp*.dll`, `HSInst.dll`, `HSUpdate/AhnRpt/HsLogMgr.exe`, `*.mhe/*.dat`, `*.ini/*.env`, `*.log`) | `TClient.cpp` `#include <HShield.h>` `:24`, `#pragma comment(lib,"HShield.lib")` `:27`; `HackShield_Update/_Init/_StartService/_StopService/_UnInit/HS_CallbackProc` (`:1650–1824`), gated by `CTNationOption::INSTALL_HACKSHIELD` + `#ifdef USE_HS`. Server side `TMapSvr` `CheckHackShield`/`OnCS_HACKSHIELD_REQ` | Client start path `#ifdef`/comment-gated — not started |
+The native client no longer includes the inactive GameGuard, HackShield or XTrap integrations.
+The workspace keeps old vendor files for reference. Do not copy them into the package.
 
-> Despite shipping both packages, this `TClient.exe` launches **neither** at startup.
+TClient handles keyboard input through the game window. The application does not install a
+global keyboard hook or enable SDL keyboard capture. The linked SDL library still imports
+`SetWindowsHookExW` for its optional keyboard grab. The deployment check scans the application
+sources for hook installation and for calls that would enable that SDL option.
+
+The client no longer includes the WMIC hardware serial collectors, WMI adapter monitor or
+email sender. Crash dumps stay local. The login request retains its two empty string fields.
+Tournament registration still sends the adapter address required by the existing protocol.
+
+[ClientLinks.h](../Client/TClient/ClientLinks.h) lists the HTTPS destinations for player-initiated
+social links. Until local service destinations are verified, registration, web shop and payment
+buttons display an availability message. The WPF launcher has separate configuration.
 
 ---
 
@@ -218,18 +255,15 @@ Wiring:
 | `Outro/*.tga` (1..22) | `COutro::ShowComponent` (`Client/TClient/Outro.cpp:33`) | Random background art for the logout/exit screen; no `.cfg`, just numbered TGAs |
 | `agreement.txt` | `CTClientWnd::OnAgreementPage` (`TClientWnd.cpp:6323`), path `IDS_FILE_AGREEMENT` | Terms-of-Use text |
 | `4Story.txt` (`Araz4Story`) | `CStoryDlg::ReadTextFile` (`4StoryDlg.cpp:403`) | Product / legacy registry-subkey id (`m_strSubkey`) |
-| `URL.txt` (`New Account` / `araz4story.com`) | Client `CTClientNET::LoadCAURL` (`TClientNET.cpp:1933`); launchers `4StoryDlg.cpp:377`, `LauncherConfig.cs:59` | Create-account / homepage / news links (client falls back to hardcoded per-nation URLs if absent) |
-| `Data/Cache/*` (`0.txt`, numeric) | `CTClientCustomCloak` (`TClientCustomCloak.cpp:177`); dir `CUSTOMTEX_PATH` (`TClientWnd.cpp:4139`) | Client download cache for custom cloak/emblem PNGs (`URLDownloadToFile` from `…/cloaks/%d.png`), keyed by id |
+| `URL.txt` | Legacy launcher configuration | Excluded from distribution. TClient ignores this file. |
+| `Data/Cache/*` (`0.txt`, numeric) | `CTClientCustomCloak::GetMantleTexture` and `CTClientWnd::AddTCUSTOMCLOAKTEX` | Local cloak PNGs keyed by ID. Missing textures leave the original material in place. |
 | `4Story.pdb`-adjacent `.dmp` (if present) | `CTMiniDump` output | Leftover crash dump |
 
 ---
 
 ## Corrections to prior notes
-- **`TClientMP.mpc` is NOT a "map/patch catalog."** It is a **Module Protector packed/anti-tamper PE
-  image** (resource type `"MPCFILE"`). `CTModuleProtector::InitProtector`
-  (`Lib/Own/Engine Lib/Engine Lib/TModuleProtector.cpp`, called from `Tools/TLauncher/4StoryDlg.cpp:1732`)
-  memory-maps it, validates `IMAGE_DOS_SIGNATURE`/`IMAGE_NT_SIGNATURE`, and walks PE sections. The
-  follow-on `ExecPE(".\\TClient.exe", …)` is commented out in this build.
+- `TClientMP.mpc` belongs to the legacy Module Protector. TClient does not load it and the
+  distribution check excludes it.
 - **`TQuest.mpq` / `TQNode.qpd` are NOT standard Blizzard MPQ archives** — proprietary
   `CFile`/`CArchive` blobs read by `CTChart` (§1).
 - **`4storyEU.ini` belongs to GameGuard**, not the game (§6).

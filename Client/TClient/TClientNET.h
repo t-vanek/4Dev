@@ -63,7 +63,6 @@ public:
 	DWORD m_dwLevelTime;
 	TComponent* m_pCandidate;
 	BYTE m_bClickedIDBox;
-	CString m_strCAURL;
 	DWORD m_dwBackID;
 	BYTE m_bWndAni;
 	BYTE m_bWndAniType;
@@ -110,7 +109,6 @@ public:
 	// Scene calculator
 	void CalcMODEL( DWORD dwTick);
 
-	void LoadCAURL();
 
 	D3DXVECTOR3 GetSlotDIR( INT nSlotID );
 	D3DXVECTOR3 GetRotDIR( FLOAT fRadian );

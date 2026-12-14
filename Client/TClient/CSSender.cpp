@@ -3,15 +3,6 @@
 #include "Curse.h"
 #include "TClientGame.h"
 
-/*void CTClientSession::SendCS_HACKINFO_REQ(BYTE Disguise)
-{
-	CPacket vMSG;
-
-	vMSG.SetID(CS_HACKINFO_REQ)
-		<< Disguise;
-	Say(&vMSG);
-}*/
-
 void CTClientSession::SendCS_WINLDISC_REQ()
 {
 	CPacket vMSG;
@@ -2496,7 +2487,7 @@ void CTClientSession::SendCS_RPSGAME_REQ( BYTE bRPS )
 
 #endif
 
-#ifdef KEYHOOK_CTRLALTDEL
+#ifdef _WIN32
 void CTClientSession::SendCS_ACDCLOSE_REQ( BYTE bType )
 {
 	CPacket vMSG;

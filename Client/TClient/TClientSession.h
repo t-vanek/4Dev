@@ -11,7 +11,6 @@ public:
 // Msg Sender
 public:
 	void SendCS_DISCONNECT_REQ();
-	//void SendCS_HACKINFO_REQ(BYTE Disguise);
 	void SendCS_WINLDISC_REQ();
 	void SendCS_CONNECT_REQ(
 		WORD wVersion,
@@ -809,7 +808,7 @@ public:
 	void SendCS_RPSGAME_REQ( BYTE bRPS );
 #endif
 
-#ifdef KEYHOOK_CTRLALTDEL
+#ifdef _WIN32
 	void SendCS_ACDCLOSE_REQ( BYTE bType );
 #endif
 	

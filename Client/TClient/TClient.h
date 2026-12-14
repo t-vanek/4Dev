@@ -37,25 +37,8 @@ public:
 	BYTE m_bWait;
 	BYTE m_bCancelLoad;
 	BYTE m_bForceConnect;
-	BYTE m_bHackMSG;
 
-	DWORD m_dwUserID;
-	DWORD m_dwPrmPCROOM;
 	INT64 m_dlCheckFile;
-#ifdef TEST_MODE
-#else
-	CTModuleProtector m_vModuleGuard;
-#endif
-
-
-	CString m_strHackMSG[3];
-
-#ifdef KEYHOOK_CTRLALTDEL
-	static HHOOK	m_hHook;
-	static bool		m_bKeyDownCAD;
-#endif
-
-	CTClientNICEventSink	m_TNICEventSink;
 
 public:
 	void DeleteTLoadCMD( LPTLOADCMD pTCMD);
@@ -65,20 +48,6 @@ public:
 	BYTE CreateLoadThread();
 
 	static void SetNationLocale();
-
-#ifndef TEST_MODE
-	static int __stdcall HS_CallbackProc ( long lCode, long lParamSize, void* pParam );
-	BOOL HackShield_Update();
-	BOOL HackShield_Init();
-	BOOL HackShield_UnInit();
-	BOOL HackShield_StartService();
-	BOOL HackShield_StopService();
-#endif
-
-#ifdef KEYHOOK_CTRLALTDEL
-public :
-	static LRESULT CALLBACK KeyHookProc( int nCode, WPARAM wParam, LPARAM lParam );
-#endif
 
 // Overrides
 public:

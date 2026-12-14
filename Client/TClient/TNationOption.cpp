@@ -29,11 +29,6 @@ BOOL CTNationOption::JAPAN_IME = FALSE;
 BOOL CTNationOption::TAIWAN_IME = FALSE;
 BOOL CTNationOption::MODIFY_DIRECTLOGIN = FALSE;
 BOOL CTNationOption::PASSWORD_MD5 = FALSE;
-BOOL CTNationOption::INSTALL_XTRAP = FALSE;
-BOOL CTNationOption::INSTALL_APEX = FALSE;
-BOOL CTNationOption::INSTALL_HACKSHIELD = FALSE;
-BOOL CTNationOption::USE_WEB_CASHSHOP = FALSE;
-BOOL CTNationOption::INSTALL_GAMEGUARD = FALSE;
 BOOL CTNationOption::WAITING_REVIVAL_ITEM = FALSE;
 
 CString CTNationOption::m_strAppTitle;
@@ -66,10 +61,6 @@ void CTNationOption::Clear()
 	CTNationOption::JAPAN_IME = FALSE;
 	CTNationOption::MODIFY_DIRECTLOGIN = FALSE;
 	CTNationOption::PASSWORD_MD5 = FALSE;
-	CTNationOption::INSTALL_XTRAP = FALSE;
-	CTNationOption::INSTALL_APEX = FALSE;
-	CTNationOption::INSTALL_HACKSHIELD = FALSE;
-	CTNationOption::USE_WEB_CASHSHOP = FALSE;
 	CTNationOption::WAITING_REVIVAL_ITEM = FALSE;
 
 	m_strAppTitle.Empty();
@@ -94,8 +85,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::GERMANY = TRUE;
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_POLAND:
@@ -103,8 +92,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_POLAND;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_GREECE:
@@ -112,8 +99,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_GREECE;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_ENGLISH:
@@ -121,8 +106,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		CTNationOption::PASSWORD_MD5 = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
 
 		m_strAppTitle.LoadString( AFX_IDS_APP_TITLE_GLOBAL );
 
@@ -133,8 +116,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_FRANCE;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_CZECH:
@@ -142,8 +123,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_CZECH;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_ITALY:
@@ -151,8 +130,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_ITALY;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_SPAIN:
@@ -160,8 +137,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_SPAIN;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_UNITEDKINGDOM:
@@ -170,23 +145,18 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		// The edits take the French list of accented letters (Windows-1252), not only ASCII.
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_FRANCE;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_TAIWAN:
 		CTNationOption::TAIWAN = TRUE;
 		CTNationOption::TAIWAN_IME = TRUE;
 		CTNationOption::MODIFY_DIRECTLOGIN = TRUE;
-		CTNationOption::INSTALL_APEX = TRUE;
 		break;
 
 	case TNATION_RUSSIA:
 		CTNationOption::RUSSIA = TRUE;
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
-		CTNationOption::INSTALL_GAMEGUARD = TRUE;	// 게임가드 설치.
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_RUSSIA;
 		CTNationOption::WAITING_REVIVAL_ITEM = TRUE;
 
@@ -199,16 +169,12 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_ROMANIA;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_UNITEDSTATE:
 		CTNationOption::UNITEDSTATE = TRUE;
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 
 		m_strAppTitle.LoadString( AFX_IDS_APP_TITLE_GOA );
 
@@ -219,8 +185,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_HUNGARY;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 
 		m_strAppTitle.LoadString( AFX_IDS_APP_TITLE_GOA );
 
@@ -231,8 +195,6 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_TURKEY;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	case TNATION_PORTUGAL:
@@ -240,15 +202,11 @@ void CTNationOption::SetNation( INT nNation )
 		CTNationOption::MODIFY_WORD_BREAK = TRUE;
 		CTNationOption::CAMERA_QUAKE = TRUE;
 		TEdit::m_nCountryFlag = TEdit::COUNTRY_FLAG_PORTUGAL;
-		CTNationOption::INSTALL_HACKSHIELD = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 
 	default:
 	case TNATION_KOREA:
-        CTNationOption::INSTALL_XTRAP = TRUE;
 		CTNationOption::KOR = TRUE;
-		CTNationOption::USE_WEB_CASHSHOP = TRUE;
 		break;
 	}
 }

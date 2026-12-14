@@ -43,7 +43,6 @@
 #include "TFameBaseDlg.h"
 #include "TFameListDlg.h"
 #include "TChatCommander.h"
-#include "TWebCashShopDlg.h"
 #include "TTournament.h"
 #include "TTournamentEvent.h"
 #include "TTournamentGage.h"
@@ -340,7 +339,6 @@ int CTClientGame::OnCS_CHARINFO_ACK(CTachyonSession *pSession, CPacket *pPacket)
 		>> m_bFirstConnect;
 
 
-	CTMiniDump::SetCharID((LPCSTR)m_pMainChar->m_strNAME);
 
 	DWORD dwGuildMark;
 	DWORD dwGuildColor;
@@ -930,12 +928,6 @@ if (bInBOWMap)
 	pTGaugePannel->SetClockTime(strTime);
 	pTGaugePannel->SetMedals(dwMedals);
 
-#ifdef ADD_WEB_CASHSHOP
-	CTWebCashShopDlg* pWebShop = (CTWebCashShopDlg*) m_vTFRAME[TFRAME_WEB_CASHSHOP];
-
-	if ( pWebShop->IsWebShop() && CTNationOption::USE_WEB_CASHSHOP )
-		pWebShop->m_bNavigate = TRUE;
-#endif
 
 	if( m_bFirstConnect && m_vMAP.m_wMapID == TUTORIAL_MAPID )
 	{
@@ -19003,43 +18995,6 @@ int CTClientGame::OnCS_ITEMLEVELREVISION_ACK( CTachyonSession *pSession, CPacket
 }
 #endif
 
-#ifdef USE_HS
-int CTClientGame::OnCS_HACKSHIELD_ACK( CTachyonSession *pSession, CPacket *pPacket )
-{
-	AHNHS_TRANS_BUFFER stRequestBuf;
-	AHNHS_TRANS_BUFFER stResponseBuf;
-
-	BYTE bServerID;
-	(*pPacket)
-		>> bServerID
-		>> stRequestBuf.nLength;
-
-	if(stRequestBuf.nLength > ANTICPX_TRANS_BUFFER_MAX)
-		return TERR_NONE;
-
-	pPacket->Rewind(FALSE);
-	(*pPacket)
-		>> bServerID;
-
-	pPacket->DetachBinary(stRequestBuf.byBuffer);
-	int nRet = _AhnHS_MakeResponse(stRequestBuf.byBuffer, stRequestBuf.nLength, &stResponseBuf);
-
-	if(nRet == ERROR_SUCCESS)
-	{
-		if(stResponseBuf.nLength > ANTICPX_TRANS_BUFFER_MAX)
-			return TERR_NONE;
-
-		CPacket vMSG;
-		vMSG.SetID(CS_HACKSHIELD_REQ)
-			<< bServerID;
-
-		vMSG.AttachBinary( stResponseBuf.byBuffer, stResponseBuf.nLength );
-		SayToAll(vMSG);
-	}
-
-	return TERR_NONE;
-}
-#endif
 
 #ifdef ADD_RPS
 

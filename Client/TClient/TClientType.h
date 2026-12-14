@@ -15,7 +15,6 @@
 //#define ADD_TEXTOOL // 망토텍스쳐 좌표설정 In-game 툴
 #define ADD_MISSION
 #define EVENT_LOTTERT
-//#define ADD_WEB_CASHSHOP
 #define ADD_CAUTION15
 #define ADD_TOURNAMENT
 #define ADD_RPS
@@ -23,9 +22,6 @@
 #define MODIFY_TT
 
 #define MODIFY_GUILD
-#ifdef _WIN32
-#define KEYHOOK_CTRLALTDEL		// Ctrl + Alt + Del 키 후킹처리.
-#endif
 //#define ADD_SKYGARDEN
 //#define SKYGARDEN
 
@@ -1206,9 +1202,6 @@ typedef enum TGAME_FRAME
 	TFRAME_COLOR_PICKER,
 	TFRAME_FAME_BASE,
 	//TFRAME_RANK_INFO,
-#ifdef ADD_WEB_CASHSHOP
-	TFRAME_WEB_CASHSHOP,
-#endif
 #ifdef ADD_TOURNAMENT
 	TFRAME_TOURNAMENT_EVENT,
 	TFRAME_TOURNAMENT_GAGE,
@@ -4139,7 +4132,6 @@ struct SmoothData
 #include "TClientKEY.h"
 #include "TClientCAM.h"
 #include "TClientGuildMark.h"
-#include "TClientNICEventSink.h"
 
 ///////////////////////////////////////////////////////////////////////////
 // TClient base class define

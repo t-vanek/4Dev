@@ -1,9 +1,6 @@
 #include "Stdafx.h"
 #include "TClientCustomCloak.h"
 #include "TClientWnd.h"
-#include <urlmon.h>
-
-#pragma comment(lib, "urlmon.lib")
 
 DWORD CTClientCustomCloak::m_dwLEFTTICK = TMAXGUILDMARK_MAKETICK;
 
@@ -145,80 +142,20 @@ void CTClientCustomCloak::SetMantleTexture(CTClientChar* pPlayer, CTClientCustom
 }
 MAPTCUSTOMCLOAKTEX CTClientCustomCloak::m_mapTCUSTOMCLOAKTEX;
 
-LPTEXTURESET CTClientCustomCloak::GetMantleTexture(
-	WORD wID )
+LPTEXTURESET CTClientCustomCloak::GetMantleTexture(WORD wID)
 {
-	if(wID == 0)
+	if (!wID)
 		return NULL;
-	CTClientWnd* pMainWnd = CTClientWnd::GetInstance();
-	LPTRENDERDEVICE pDevice = pMainWnd->m_Device.m_pDevice;
 
-	MAPTCUSTOMCLOAKTEX::iterator it = m_mapTCUSTOMCLOAKTEX.find( wID );
-	if( it != m_mapTCUSTOMCLOAKTEX.end() )
+	// Only use local textures. A missing cloak leaves the original material intact.
+	auto it = m_mapTCUSTOMCLOAKTEX.find(wID);
+	if (it == m_mapTCUSTOMCLOAKTEX.end())
 	{
-		//LogFileWrite("%s 1",CTClientGame::GetInstance()->GetMainChar()->m_strNAME);
-		return it->second;
+		if (!CTClientWnd::GetInstance()->AddTCUSTOMCLOAKTEX(wID))
+			return NULL;
+		it = m_mapTCUSTOMCLOAKTEX.find(wID);
 	}
-	else
-	{
-		if(pMainWnd->AddTCUSTOMCLOAKTEX(wID))
-		{
-			MAPTCUSTOMCLOAKTEX::iterator its = m_mapTCUSTOMCLOAKTEX.find( wID );
-			if( its != m_mapTCUSTOMCLOAKTEX.end() )
-			{
-				return its->second;
-			}
-		}
-		else
-		{
-			try
-			{
-				CString strURL;
-				strURL.Format("http://90.180.197.162:81/cloaks/%d.png", wID);
-				CString strPath;
-				strPath.Format(".\\Data\\Cache\\%d", wID);
-#ifdef _WIN32
-				URLDownloadToFile(nullptr, strURL, strPath, 0, nullptr);
-#endif
-
-				if (pMainWnd->AddTCUSTOMCLOAKTEX(wID))
-				{
-					MAPTCUSTOMCLOAKTEX::iterator its = m_mapTCUSTOMCLOAKTEX.find(wID);
-					if (its != m_mapTCUSTOMCLOAKTEX.end())
-					{
-						return its->second;
-					}
-				}
-			}
-			catch (...)
-			{
-				LPTTEXTURE pTex;
-
-
-
-				D3DXCreateTexture(
-					pDevice,
-					111,
-					493, 1,
-					D3DUSAGE_RENDERTARGET,
-					D3DFMT_A8R8G8B8,
-					D3DPOOL_DEFAULT,
-					&pTex);
-
-
-				LPTEXTURESET pTextureSet = new TEXTURESET;
-				CT3DTexture *pT3DTEX = new CT3DTexture();
-
-				pT3DTEX->m_pTDATA = (LPBYTE)pTex;
-				pT3DTEX->m_bEnabled = TRUE;
-				pTextureSet->PushTexturePtr(pT3DTEX);
-
-				return pTextureSet;
-			}
-		}
-	}
-
-	return NULL;
+	return it == m_mapTCUSTOMCLOAKTEX.end() ? NULL : it->second;
 }
 
 void CTClientCustomCloak::ReleaseTMantleBakingTexture()

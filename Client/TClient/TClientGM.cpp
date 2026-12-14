@@ -48,7 +48,7 @@
 #include "TFameBaseDlg.h"
 #include "TFameListDlg.h"
 #include "TSettingFrame.h"
-#include "TWebCashShopDlg.h"
+#include "ClientLinks.h"
 #include "TTournament.h"
 #include "TTournamentEvent.h"
 #include "TTournamentGage.h"
@@ -3559,18 +3559,6 @@ int CTClientGame::OnGM_WARN_NOTUSE_CASHITEM_CANCEL()
 
 int CTClientGame::OnGM_WARN_NOTUSE_CASHITEM_CASH()
 {
-	/*DisableUI( TFRAME_ITEM_UP );
-	DisableUI( TFRAME_WARN_NOTUSE_CASHITEM );
-
-	if( CTNationOption::USE_WEB_CASHSHOP )
-	{
-		EnableUI(TFRAME_WEB_CASHSHOP);
-	}
-	else
-	{
-		m_pSESSION->SendCS_CASHSHOPITEMLIST_REQ();
-	}*/
-
 	return TERR_NONE;
 }
 
@@ -5984,58 +5972,7 @@ int CTClientGame::OnGM_TOGGLE_SUBCASHMENU()
 
 int CTClientGame::OnGM_TOGGLE_CASH_SHOP()
 {
-	/*if( !m_pSESSION )
-		return TERR_NONE;
-
-	if( m_vMAP.m_wMapID == TUTORIAL_MAPID )
-	{
-		m_pMainWnd->MessageBoxOK(
-			TSTR_TUTORIAL_ERROR_MSG,
-			TSTR_OK,
-			GM_CLOSE_MSGBOX, 0);
-
-		return TERR_NONE;
-	}
-
-#ifdef TEST_MODE
-	if( m_vTFRAME[TFRAME_CASHSHOP_NEW]->IsVisible() )
-		DisableUI(TFRAME_CASHSHOP_NEW);
-	else
-		m_pSESSION->SendCS_CASHSHOPITEMLIST_REQ();
-#else
-	CTWebCashShopDlg* pWebShop = (CTWebCashShopDlg*) m_vTFRAME[TFRAME_WEB_CASHSHOP];
-
-	if ( CTNationOption::USE_WEB_CASHSHOP )
-	{
-		if ( pWebShop->IsWebShop() )
-		{
-			if ( pWebShop->IsVisible() )
-				DisableUI(TFRAME_WEB_CASHSHOP);
-			else
-				EnableUI(TFRAME_WEB_CASHSHOP);
-		}
-	}
-	else
-	{
-		if( m_vTFRAME[TFRAME_CASHSHOP_NEW]->IsVisible() )
-			DisableUI(TFRAME_CASHSHOP_NEW);
-		else
-			m_pSESSION->SendCS_CASHSHOPITEMLIST_REQ();
-	}
-#endif
-
-	return TERR_NONE;*/
-
-
-
-
-
-
-
-
-	m_pMainWnd->ShowWindow(SW_MINIMIZE);
-	CTWindow::OpenURL("http://4story.com/pvp/user_cp.php?m=cash_overview");
-
+	ClientLinks::Open(m_pMainWnd, ClientLinks::Shop);
 	return TERR_NONE;
 }
 
@@ -6087,47 +6024,13 @@ int CTClientGame::OnGM_TOGGLE_TITLE()
 
 int CTClientGame::OnGM_TOGGLE_CASH_CHARGE()
 {
-	CString strURL;
-
-	if(!m_pMainWnd)
-		return TERR_NONE;
-
-	if( CTNationOption::JAPAN )
-	{
-		switch( m_pMainWnd->m_bSiteCode )
-		{
-		case 0: //losteden.jp로 로그인 한 유저 : 채널 0 strURL = "http://losteden.jp/point/choice/";
-			strURL = CTChart::LoadString( TSTR_URL_CASHCHARGE);
-			break;
-
-		case 1: //daletto.com으로 로그인 한 유저 : 채널 1 strURL = "http://losteden.daletto.com/point/choice/";
-			strURL = CTChart::LoadString( TSTR_URL_CASHCHARGE_CH1);
-			break;
-
-		default:
-			return TERR_NONE;
-		}
-	}
-	else
-	{
-		strURL = CTChart::LoadString( TSTR_URL_CASHCHARGE);
-	}
-
-	m_pMainWnd->OpenURL(strURL);
-
+	ClientLinks::Open(m_pMainWnd, ClientLinks::TopUp);
 	return TERR_NONE;
 }
 
 int CTClientGame::OnGM_SHOW_ACCOUNT()
 {
-	if(!m_pMainWnd)
-		return TERR_NONE;
-
-	if( !m_pMainWnd->m_TNet.m_strCAURL.IsEmpty() )
-	{
-		m_pMainWnd->OpenURL(m_pMainWnd->m_TNet.m_strCAURL);
-	}
-
+	ClientLinks::Open(m_pMainWnd, ClientLinks::Account);
 	return TERR_NONE;
 }
 
@@ -9378,7 +9281,7 @@ int CTClientGame::OnGM_TOURNAMENT_ENTRY_DO()
 	BYTE bEntryID = (BYTE) m_dwCmdParam;
 	if( m_pSESSION )
 	{
-		m_pSESSION->SendCS_TOURNAMENTAPPLY_REQ( bEntryID, m_strMACAddr );
+		m_pSESSION->SendCS_TOURNAMENTAPPLY_REQ( bEntryID, GetMACAddress() );
 	}
 	return TERR_NONE;
 }
@@ -11635,35 +11538,25 @@ int CTClientGame::OnGM_SC_RIGHTBTN()
 {
 	CTSecuritySystemDlg *pSecurity = static_cast<CTSecuritySystemDlg*>(m_vTFRAME[TFRAME_SECURITYSYS]);
 
-	BYTE bDlgType = pSecurity->GetDlgType();
-	
-	if(bDlgType == TDLG_SC_MWRONGCODE)
-
-
-
-
-		m_pMainWnd->MessageBoxOK(CTChart::Localize("If you want to recover your security code, use our ticket system at www.4story.com/forum/"), TSTR_OK, GM_CLOSE_MSGBOX, GM_CLOSE_MSGBOX);
-
-
+	if (pSecurity->GetDlgType() == TDLG_SC_MWRONGCODE)
+		m_pMainWnd->MessageBoxOK(CTChart::Localize("Contact the server administrator to recover your security code."),
+			TSTR_OK, GM_CLOSE_MSGBOX, GM_CLOSE_MSGBOX);
 
 	return TERR_NONE;
 }
 
 int CTClientGame::OnGM_TOGGLE_TWITTER()
 {
-	m_pMainWnd->ShowWindow(SW_MINIMIZE);
-	CTWindow::OpenURL(TSTR_TWITTERLINK);
-
+	ClientLinks::Open(m_pMainWnd, ClientLinks::Twitter);
 	return TERR_NONE;
 }
 
 int CTClientGame::OnGM_TOGGLE_FACEBOOK()
 {
-	m_pMainWnd->ShowWindow(SW_MINIMIZE);
-	CTWindow::OpenURL(TSTR_FACEBOOKLINK);
-
+	ClientLinks::Open(m_pMainWnd, ClientLinks::Facebook);
 	return TERR_NONE;
 }
+
 int CTClientGame::OnGM_TOGGLE_COMPANION()
 {
 	ToggleUI(TFRAME_COMPANION);

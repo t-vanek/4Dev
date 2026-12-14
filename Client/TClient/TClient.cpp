@@ -15,95 +15,9 @@ static_assert(sizeof(void*) == 8, "TClient requires 64-bit pointers.");
 #include "TMiniDump.h"
 #include "Curse.h"
 
-#include "JHWIDLib.h"
-
-#ifdef USE_HWID_AUTH 
-#include "HwidManager.h" 
-#endif
-
-#ifdef USE_HS
-#include <HShield.h>
-#include <HSUpChk.h>
-
-#pragma comment(lib, "HShield.lib")
-#pragma comment(lib, "HSUpChk.lib")
-
-int (WINAPIV * __vsnprintf)(char *, size_t, const char*, va_list) = _vsnprintf;
-#endif
-class HwidManager;
 DWORD CTClientApp::m_dwAppTick = 0;
 CTime CTClientApp::m_dAppDate = CTime(0);
 CTime CTClientApp::m_dCurDate = CTime(0);
-
-#ifdef KEYHOOK_CTRLALTDEL
-HHOOK CTClientApp::m_hHook = NULL;
-bool CTClientApp::m_bKeyDownCAD = FALSE;
-#endif
-
-typedef enum TMP_HACK_DETECT_TYPE
-{
-	TMP_HACK_NONE = 0,
-	TMP_HACK_FOUND,
-	TMP_HACK_TIMEOUT
-} *LPTMP_HACK_DETECT_TYPE;
-
-#ifdef KEYHOOK_CTRLALTDEL
-
-LRESULT CALLBACK CTClientApp::KeyHookProc( int nCode, WPARAM wParam, LPARAM lParam)
-{
-   //bool bWinDown = ( CTachyonInput::IsKeyDown(VK_LWIN) || CTachyonInput::IsKeyDown(VK_RWIN) );
-	  // bool bLDown = ( CTachyonInput::IsKeyDown(VK_KEY_L));
-
-	bool bWinDown = false;
-	bool bLDown = false;
- if( nCode < 0 )
-  CallNextHookEx( m_hHook, nCode, wParam, lParam );
-
- if( wParam == WM_KEYDOWN )
- {
-	PKBDLLHOOKSTRUCT pKey = (PKBDLLHOOKSTRUCT) lParam;
-
-	if(bWinDown && bLDown)
-	 {
-		  //lets test thsi
-		CTClientGame* pGame = CTClientGame::GetInstance();
-		 CTClientSession* pSession = pGame->GetSession();
-		
-		if( pSession )
-				{
-		pSession->SendCS_WINLDISC_REQ();
-		m_bKeyDownCAD = TRUE;
-				}
-	 }
-	
-	else if( pKey->vkCode == VK_DELETE )
-
-	{
-		bool bCtrlDown = ( CTachyonInput::IsKeyDown(VK_LCONTROL) || CTachyonInput::IsKeyDown(VK_RCONTROL) );
-		bool bAltDown = ( CTachyonInput::IsKeyDown(VK_LMENU) || CTachyonInput::IsKeyDown(VK_RMENU) );
-   
-
-		if( bCtrlDown && bAltDown )
-		{
-			CTClientGame* pGame = CTClientGame::GetInstance();
-			CTClientSession* pSession = pGame->GetSession();
-
-			if( pSession )
-			{
-				pSession->SendCS_WINLDISC_REQ();
-				m_bKeyDownCAD = TRUE;
-
-			}
-		}
-
-
-
-	}
-  }
- return CallNextHookEx( m_hHook, nCode, wParam, lParam );
-}
-#endif
-
 
 // CTClientApp construction
 
@@ -120,25 +34,11 @@ CTClientApp::CTClientApp()
 	m_bWait = TRUE;
 	m_bCancelLoad = FALSE;
 	m_bForceConnect = FALSE;
-	m_bHackMSG = FALSE;
-
-	m_dwUserID = 0;
-	m_dwPrmPCROOM = 0;
-
-	m_strHackMSG[0].Empty();
-	m_strHackMSG[1].Empty();
-	m_strHackMSG[2].Empty();
 
 	CTMiniDump::SetOption(MiniDumpNormal);
 	CTMiniDump::SetSocket(INVALID_SOCKET);
 
 	ClearTLoadCMD();
-
-#ifdef USE_HWID_AUTH
-	HwidManager::Initialize(); 
-#endif 
- 
-
 }
 
 CTClientApp theApp;
@@ -231,25 +131,6 @@ BOOL CTClientApp::InitInstance()
 		signal(SIGABRT, [](int) { TraceFailure(); });
 	}
 #endif
-	//HS DEV
-#ifdef USE_HS
-	/*if (!HackShield_Update())
-		return FALSE;
-	
-	if( !HackShield_Init() )
-	{
-		HackShield_UnInit();
-		return FALSE;
-	}
-
-	if ( !HackShield_StartService() )
-	{
-		HackShield_StopService();
-		HackShield_UnInit();
-		return FALSE;
-	}*/
-#endif
-	
 	static WORD vConstantVS[VC_COUNT] = {
 		0,		// VC_COMMON
 		397,	// VC_WORLD
@@ -276,12 +157,6 @@ BOOL CTClientApp::InitInstance()
 #endif
 	SYSTEM_INFO vINFO;
 
-#ifdef KEYHOOK_CTRLALTDEL
-	m_hHook = SetWindowsHookEx( 
-		WH_KEYBOARD_LL,
-		reinterpret_cast<HOOKPROC>( KeyHookProc ),
-		GetModuleHandle(NULL), NULL );
-#endif
 
 	CString strCmdLine = m_lpCmdLine;
 
@@ -360,9 +235,6 @@ BOOL CTClientApp::InitInstance()
 		CloseHandle(hFile);
 	}
 
-	m_strHackMSG[0] = CTChart::LoadString(TSTR_ERROR_HACKTOOL_TIMEOUT);
-	m_strHackMSG[1] = CTChart::LoadString(TSTR_ERROR_HACKTOOL_FOUND);
-	m_strHackMSG[2] = CTChart::LoadString(TSTR_ERROR_HACKTOOL_WARN);
 
 	if( CTNationOption::GERMANY || CTNationOption::FRANCE || CTNationOption::POLAND ||
 		CTNationOption::CZECH || CTNationOption::ITALY || CTNationOption::SPAIN ||
@@ -397,10 +269,6 @@ BOOL CTClientApp::InitInstance()
 	if(!m_pTachyonWnd->Create())
 		return FALSE;
 
-#ifdef USE_XTRAP
-	if( CTNationOption::INSTALL_XTRAP )
-		XTrap_C_KeepAlive();
-#endif
 
 	CString windowTitle = CTNationOption::m_strAppTitle;
 	const char *trace = getenv("TCLIENT_FRAME_CSV");
@@ -442,9 +310,6 @@ BOOL CTClientApp::InitInstance()
 		CTWindow::ShowMessageBox( strMSG, strTITLE, MB_OK);
 		return FALSE;
 	}
-
-//	JHWIDLib::Start();
-
 
 	m_pTachyonWnd->AdjustWindowSize(
 		m_pTachyonWnd->m_Device.m_option.m_dwScreenX,
@@ -584,12 +449,6 @@ BOOL CTClientApp::InitInstance()
 
 int CTClientApp::ExitInstance()
 {
-#ifdef KEYHOOK_CTRLALTDEL
-	UnhookWindowsHookEx( m_hHook );
-#endif
-
-	m_TNICEventSink.ReleaseTEVENT();
-
 	if(m_bLoaded)
 		CTachyonSession::ReleaseTachyonSession();
 
@@ -597,82 +456,6 @@ int CTClientApp::ExitInstance()
 #ifdef _WIN32
 	GdiplusShutdown(m_pGDI);
 	CoUninitialize();
-#endif
-
-	CString strURL;
-	if( m_bNeedWorldUnify )
-		strURL = CTChart::Format( TSTR_WORLDUNIFY_URL);
-	else if( m_dwPrmPCROOM && m_dwUserID )
-		strURL = CTChart::Format( TSTR_EXE_PRMPC_URL, m_dwPrmPCROOM, m_dwUserID);
-
-	if( !strURL.IsEmpty() )
-	{
-		FILE* pFile = TFileOpen(".\\_event.url", "wt");
-		if( pFile )
-		{
-			::fprintf(pFile, strURL);
-			::fclose(pFile);
-
-			CTWindow::OpenURL(_T(".\\_event.url"));
-			TFileDelete(".\\_event.url");
-		}
-	}
-
-	TRY
-	{
-		CStdioFile file;
-		if( file.Open( _T(".\\Data\\Event.loc"), CFile::modeRead|CFile::typeText) )
-		{
-			CString strCmd;
-			strCmd.Empty();
-
-			file.ReadString(strCmd);
-
-			strCmd.TrimRight();
-			strCmd.TrimLeft();
-
-#ifdef _WIN32
-			if(!strCmd.IsEmpty())
-			{
-				PROCESS_INFORMATION vPROCESS;
-				STARTUPINFO vSTART;
-
-				ZeroMemory( &vPROCESS, sizeof(PROCESS_INFORMATION)); 
-				ZeroMemory( &vSTART, sizeof(STARTUPINFO));
-
-				vSTART.cb = sizeof(STARTUPINFO);
-				vSTART.dwFlags = STARTF_USESHOWWINDOW;
-				vSTART.wShowWindow = SW_SHOWMAXIMIZED;
-
-				CreateProcess(
-					NULL,
-					(LPSTR) LPCTSTR(strCmd),
-					NULL,
-					NULL,
-					FALSE,
-					0, NULL,
-					NULL,
-					&vSTART,
-					&vPROCESS);
-			}
-#endif
-		}
-	}
-	CATCH_ALL(e)
-	{
-	}
-	END_CATCH_ALL
-#ifdef TEST_MODE
-#else
-	m_vModuleGuard.ClearModule();
-
-	if ( CTNationOption::INSTALL_HACKSHIELD )
-	{
-		CTClientApp* pTAPP = &theApp;
-//		pTAPP->HackShield_StopService();
-//		pTAPP->HackShield_UnInit();
-	}
-
 #endif
 
 	TSocketCleanup();
@@ -1231,28 +1014,6 @@ BYTE CTClientApp::MainProc()
 	{
 		if( bEVENT == TWINDOW_QUIT )
 		{
-			switch(m_bHackMSG)
-			{
-			case TMP_HACK_TIMEOUT	:
-				{
-					m_pTachyonWnd->ShowWindow(SW_HIDE);
-					m_pTachyonWnd->MessageBox( m_strHackMSG[0], CTNationOption::m_strAppTitle, MB_OK);
-					ExitLoadThread(TRUE);
-				}
-
-				break;
-
-			case TMP_HACK_FOUND		:
-				{
-					m_pTachyonWnd->ShowWindow(SW_HIDE);
-					m_pTachyonWnd->MessageBox( m_strHackMSG[1], CTNationOption::m_strAppTitle, MB_OK);
-					m_pTachyonWnd->MessageBox( m_strHackMSG[2], CTNationOption::m_strAppTitle, MB_OK);
-					ExitLoadThread(TRUE);
-				}
-
-				break;
-			}
-
 			SaveStdProfileSettings();
 			m_pTachyonWnd->DestroyWindow();
 
@@ -1312,7 +1073,6 @@ int CTClientApp::Run()
 {
 	// Set this to 0 if you do not want to see the MFC memoryleak-detection output. If you want to, comment this line out and #define new DEBUG_NEW for tracing the location.
 	_CrtSetDbgFlag(0);
-	BYTE bHackPass = 0;
 
 	while(m_pTachyonWnd)
 	{
@@ -1321,19 +1081,6 @@ int CTClientApp::Run()
 			//Sleep(m_dwSLEEP);
 			m_dwSLEEP = 0;
 		}
-#ifdef USE_HS
-		
-		if ( !CTNationOption::INSTALL_HACKSHIELD && !CTNationOption::INSTALL_GAMEGUARD && !CTNationOption::INSTALL_XTRAP)
-		{
-			if( !bHackPass && !m_vModuleGuard.CheckValid() )
-			{
-				m_bHackMSG = m_vModuleGuard.HackDetected() ? TMP_HACK_FOUND : TMP_HACK_TIMEOUT;
-				m_pTachyonWnd->PostMessage(WM_QUIT);
-			}
-			bHackPass = (bHackPass + 1) % 5;
-		}
-		
-#endif
 		SMART_LOCKCS(&m_cs);
 		if(!MainProc())
 			break;
@@ -1388,245 +1135,3 @@ void CTClientApp::DeleteTLoadCMD( LPTLOADCMD pTCMD)
 
 	delete pTCMD;
 }
-
-#ifdef USE_HS
-
-BOOL CTClientApp::HackShield_Update() 
-{
-	/*DWORD dwRet = 0;
-	TCHAR szFullFilePath[MAX_PATH];
-
-	::GetCurrentDirectory( MAX_PATH, szFullFilePath );
-	_tcscat ( szFullFilePath, _T( "\\HShield\\" ) );
-
-	AHNHS_EXT_ERRORINFO HsExtError;
-	ZeroMemory( &HsExtError, sizeof(AHNHS_EXT_ERRORINFO) );
-
-
-
-
-	dwRet = _AhnHS_HSUpdateEx( szFullFilePath, 
-		1000 * 600,
-		5847,
-		AHNHSUPDATE_CHKOPT_HOSTFILE | AHNHSUPDATE_CHKOPT_GAMECODE,
-		HsExtError,
-		1000 * 20 ); 
-	
-	if ( dwRet != ERROR_SUCCESS) { // 에러 처리 
-
-		switch ( dwRet ) { 
-
-			case HSERROR_ENVFILE_NOTREAD:
-				return FALSE;
-				break;
-
-			case HSERROR_ENVFILE_NOTWRITE:
-				return FALSE;
-				break; 
-
-			case HSERROR_NETWORK_CONNECT_FAIL:
-				return FALSE;
-				break; 
-
-			case HSERROR_HSUPDATE_TIMEOUT:
-				return FALSE; 
-				break;
-
-			default:
-				return FALSE;
-				break;
-		}
-	}
-
-
-
-	*/
-	return TRUE;
-}
-
-BOOL CTClientApp::HackShield_Init()
-{
-	int nRet = HS_ERR_OK;
-
-	char *szMsg = nullptr;
-	DWORD dwOption = 0;
-
-	dwOption = AHNHS_CHKOPT_ALL | AHNHS_CHKOPT_STANDALONE | AHNHS_DISPLAY_HACKSHIELD_TRAYICON
-
-		| AHNHS_CHKOPT_UPDATED_FILE_CHECK | AHNHS_CHKOPT_LOCAL_MEMORY_PROTECTION;
-
-	nRet = _AhnHS_Initialize(CString(_T(".\\HShield\\EhSvc.dll")),
-		HS_CallbackProc,
-		5847,
-		"9ADF2105564B2B134A1C716C",
-		dwOption,
-		AHNHS_SPEEDHACK_SENSING_RATIO_NORMAL);
-
-	if (nRet != HS_ERR_OK)
-	{
-		switch (nRet)
-		{
-		case HS_ERR_COMPATIBILITY_MODE_RUNNING:
-		{
-			szMsg = "Compatibilitymode has been detected!";
-			break;
-		}
-		case HS_ERR_NEED_ADMIN_RIGHTS:
-		{
-			szMsg = "Please restart the game as administrator!";
-			break;
-		}
-		case HS_ERR_INVALID_FILES:
-		{
-			szMsg = "Invalid files!";
-			break;
-		}
-		case HS_ERR_INIT_DRV_FAILED:
-		{
-			szMsg = "Initialsation has failed!";
-			break;
-		}
-		case HS_ERR_DEBUGGER_DETECT:
-		{
-			szMsg = "A running debugger has been detected!";
-			break;
-		}
-		case HS_ERR_NOT_INITIALIZED:
-
-
-		{
-			szMsg = "HackShield has not been initialized!";
-			break;
-		}
-
-		}
-
-		if(szMsg)
-			::MessageBox( NULL, szMsg, NULL, MB_OK);
-
-		return FALSE;
-	}
-
-	return TRUE;
-
-}
-
-BOOL CTClientApp::HackShield_UnInit()
-{
-	int nRet = HS_ERR_OK; 
-
-	nRet = _AhnHS_Uninitialize();
-
-	if ( nRet != HS_ERR_OK )
-	{ 
-		return FALSE;
-	}
-
-	return TRUE;
-}
-
-BOOL CTClientApp::HackShield_StartService()
-{
-	int nRet = HS_ERR_OK;
-	CString szMsg;
-
-	nRet = _AhnHS_StartService(); 
-
-	if ( nRet != HS_ERR_OK )
-	{
-		switch ( nRet )
-		{
-		case HS_ERR_START_ENGINE_FAILED:
-		case HS_ERR_DRV_FILE_CREATE_FAILED:
-		case HS_ERR_REG_DRV_FILE_FAILED:
-		case HS_ERR_START_DRV_FAILED:
-		default: 
-			szMsg = CTChart::Format(TSTR_HS_ERR_FUNCTION, nRet);
-			break; 
-		} 
-		MessageBox( NULL, szMsg, CTNationOption::m_strAppTitle, MB_OK ); 
-		return FALSE; 
-	} 
-
-	return TRUE;
-}
-
-BOOL CTClientApp::HackShield_StopService()
-{
-	int nRet = HS_ERR_OK;
-
-	nRet = _AhnHS_StopService(); 
-
-	if ( nRet != HS_ERR_OK )
-	{ 
-		return FALSE; 
-	} 
-
-	return TRUE;
-}
-
-int __stdcall CTClientApp::HS_CallbackProc ( long lCode, long lParamSize, void* pParam )
-{
-
-	if (lCode == AHNHS_ENGINE_DETECT_WINDOWED_HACK || (lCode == AHNHS_ACTAPC_DETECT_HOOKFUNCTION && lParamSize == 256))
-		return TRUE;
-
-	BYTE bFoundHack = FALSE;
-
-	CString szMsg;
-
-	CTWindow* pWnd = CTachyonApp::GetApp()->m_pMainWnd;
-
-
-	switch ( lCode )
-	{
-	case AHNHS_ENGINE_DETECT_GAME_HACK:
-		szMsg = CTChart::Format( TSTR_HS_ERR_DETECT_GAMEHACK, lCode, (LPSTR)pParam);
-		bFoundHack = TRUE;
-		break;
-	case AHNHS_ACTAPC_DETECT_AUTOMACRO:
-		szMsg = CTChart::Format( TSTR_HS_ERR_DETECT_AUTOMACRO, lCode );
-		bFoundHack = TRUE;
-		break;
-	case AHNHS_ACTAPC_DETECT_AUTOMOUSE:
-	case AHNHS_ACTAPC_DETECT_ALREADYHOOKED:
-		bFoundHack = TRUE;
-		break;
-	case AHNHS_ACTAPC_DETECT_SPEEDHACK:
-		szMsg = CTChart::Format( TSTR_HS_ERR_DETECT_SPEEDHACK, lCode );
-		bFoundHack = TRUE;
-		break;
-	case AHNHS_ACTAPC_DETECT_KDTRACE:
-	case AHNHS_ACTAPC_DETECT_KDTRACE_CHANGED:
-		szMsg = CTChart::Format( TSTR_HS_ERR_DETECT_KDTRACE, lCode );
-		bFoundHack = TRUE;
-		break;
-	case AHNHS_ACTAPC_DETECT_DRIVERFAILED:
-		//	case AHNHS_ACTAPC_DETECT_HOOKFUNCTION:
-	case AHNHS_ACTAPC_DETECT_MODULE_CHANGE:
-	case AHNHS_ACTAPC_DETECT_LMP_FAILED:
-	case AHNHS_ACTAPC_DETECT_MEM_MODIFY_FROM_LMP:
-	case AHNHS_ACTAPC_DETECT_ENGINEFAILED:
-	case AHNHS_ACTAPC_DETECT_CODEMISMATCH:
-	case AHNHS_ACTAPC_DETECT_ANTIFREESERVER:
-		//case AHNHS_ACTAPC_DETECT_ABNORMAL_HACKSHIELD_STATUS:
-	case AHNHS_ACTAPC_DETECT_ABNORMAL_MEMORY_ACCESS:
-	case AHNHS_ACTAPC_DETECT_ABNORMAL_FUNCTION_CALL:
-		szMsg = CTChart::Format( TSTR_HS_ERR_DETECT_OTHER, lCode );
-		bFoundHack = TRUE;
-		break;
-	}
-
-
-	if(bFoundHack)
-	{
-		theApp.ExitLoadThread(TRUE);
-		pWnd->PostMessage(WM_QUIT);
-		::MessageBox( NULL, szMsg, NULL, MB_OK);
-		return 0;
-	}
-
-	return 1;
-}
-
-#endif

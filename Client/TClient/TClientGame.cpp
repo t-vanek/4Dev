@@ -50,10 +50,8 @@
 #include "TTournamentResult.h"
 #include "TRpcDlg.h"
 #include "TChallengeWaiting.h"
-#include "TWebCashShopDlg.h"
 #include <iostream> 
 #include <comdef.h> 
-#include <Wbemidl.h> 
 #include <string.h> 
 #include <windows.h> 
 #include <tchar.h> 
@@ -809,7 +807,6 @@ CTClientGame::CTClientGame()
 	m_dwRemainSecondChangeAID = 0;
 	m_bAlarm = FALSE;
 
-	m_strMACAddr = GetMACAddress();
 	m_bLastSVR = SVR_NONE;
 	InitPetSizes();
 	m_dwLastQueueTick = GetTickCount();
@@ -957,10 +954,12 @@ void CTClientGame::CalcSCENE( DWORD dwTick)
 	m_dwRemainTickVerifyMaintain -= min( dwTick, m_dwRemainTickVerifyMaintain );
 	if( m_dwRemainTickVerifyMaintain == 0 )
 	{
-		if( !m_pMainChar->VerifySkillFunc() && GetSession() )
-#ifdef KEYHOOK_CTRLALTDEL
-			GetSession()->SendCS_ACDCLOSE_REQ( 2 );
+		if (!m_pMainChar->VerifySkillFunc() && GetSession())
+		{
+#ifdef _WIN32
+			GetSession()->SendCS_ACDCLOSE_REQ(2);
 #endif
+		}
 		m_dwRemainTickVerifyMaintain = 5000;//TINTERVAL_VERIFY_MAINTAIN;
 	}
 
@@ -10549,9 +10548,6 @@ int CTClientGame::OnSessionMsg( CTachyonSession *pSession, CPacket *pPacket)
 	ON_TRECEIVE( CS_TOURNAMENTSELECTWINNER_ACK)
 #endif
 	ON_TRECEIVE( CS_ITEMLEVELREVISION_ACK)
-#ifdef USE_HS
-	ON_TRECEIVE( CS_HACKSHIELD_ACK )
-#endif
 
 #ifdef ADD_RPS
 	ON_TRECEIVE( CS_RPSSTART_ACK )
@@ -10869,7 +10865,6 @@ void CTClientGame::ReleaseGame()
 	EndQUAKE();
 
 	CTClientBSP::ReleaseTBSPMAP();
-	CTMiniDump::SetCharID(NULL);
 	CTMiniDump::SetSocket(INVALID_SOCKET);
 
 	m_dwCmdParam = 0;
@@ -14598,7 +14593,7 @@ BOOL CTClientGame::Defend( CTClientObjBase *pTATTACK,
 						(pTDEFEND->m_bType == OT_MON && ((CTClientMonster*)pTDEFEND)->m_bHostMainChar) ||
 						(pTDEFEND->m_bType == OT_RECALL && ((CTClientRecall*)pTDEFEND)->m_dwHostID == m_pMainChar->m_dwID) )
 					{
-#ifdef KEYHOOK_CTRLALTDEL
+#ifdef _WIN32
 						m_pSESSION->SendCS_ACDCLOSE_REQ( 1 );
 #endif
 						return FALSE;
@@ -24751,7 +24746,7 @@ BYTE CTClientGame::CanDefend( CTClientObjBase *pTATTACK,
 	if( pTDEFEND == m_pMainChar &&
 		m_pMainChar->m_bCanDefend == FALSE)
 	{
-#ifdef KEYHOOK_CTRLALTDEL
+#ifdef _WIN32
 		m_pSESSION->SendCS_ACDCLOSE_REQ( 4 );
 #endif
 	}
@@ -26666,68 +26661,6 @@ void CTClientGame::GetRandomPosition(FLOAT& fPosX,
 	}
 }
 
-bool CTClientGame::GetSafeMainPos(int& outMap, float& outX, float& outY)
-{
-	try
-	{
-		CTClientGame* pGAME = GetInstance();
-
-		outMap = pGAME->m_vMAP.m_wMapID;
-		outX = pGAME->m_pMainChar->GetPositionX();
-		outY = pGAME->m_pMainChar->GetPositionZ();
-
-		return true;
-	}
-	catch(...)
-	{
-		return false;
-	}
-
-	return false;
-}
-
-bool CTClientGame::GetSafeMainTarget(CString& outType, unsigned int& outID)
-{
-	try
-	{
-		CTClientGame* pGAME = GetInstance();
-		
-		if( pGAME->m_pTARGET )
-		{
-			switch( pGAME->m_pTARGET->m_bType )
-			{
-			case OT_NONE		: outType = "OT_NONE";			break;
-			case OT_PC			: outType = "OT_PC";			break;	
-			case OT_MON			: outType = "OT_MON";			break;
-			case OT_NPC			: outType = "OT_NPC";			break;
-			case OT_FOG			: outType = "OT_FOG";			break;
-			case OT_WATER		: outType = "OT_WATER";			break;
-			case OT_COLLISION	: outType = "OT_COLLISION";		break;
-			case OT_RECALL		: outType = "OT_RECALL";		break;
-			case OT_BSP			: outType = "OT_BSP";			break;
-			case OT_SWITCH		: outType = "OT_SWITCH";		break;
-			case OT_GATE		: outType = "OT_GATE";			break;
-			case OT_SELF		: outType = "OT_SELF";			break;
-			case OT_SILHOUETTE	: outType = "OT_SILHOUETTE";	break;
-			case OT_PATHWALL	: outType = "OT_PATHWALL";		break;
-			case OT_LAVA		: outType = "OT_LAVA";			break;
-			case OT_WHATEVER	: outType = "OT_WHATEVER";		break;
-			case OT_COMPANION	: outType = "OT_COMPANION";     break;
-			default				: outType = "unknown";			break;
-			}
-
-			outID = pGAME->m_pTARGET->m_dwID;
-			return true;
-		}
-	}
-	catch(...)
-	{
-		return false;
-	}
-
-	return false;
-}
-
 CTClientSession * CTClientGame::RelaySession()
 {
 	if (IsInBOWMap() || IsInBRMap())
@@ -27094,10 +27027,6 @@ void CTClientGame::ChangeResolution(
 		nScreenY);
 
 	m_pResolutionBtn->m_strText = strFMT;
-
-/*	CTWebCashShopDlg* pWCSDLG = (CTWebCashShopDlg*) m_vTFRAME[ TFRAME_WEB_CASHSHOP ];
-	if( pWCSDLG && pWCSDLG->CanProcess() && pWCSDLG->m_pHTTP )
-		pWCSDLG->m_pHTTP->MoveWndHTTP();*/
 
 	static_cast<CTGaugePannel*>(m_vTFRAME[TFRAME_GAUGE])->NotifyFrameStaticMoveReset(
 		CTClientGame::m_vTOPTION.m_bAutoHelp);
@@ -28193,115 +28122,6 @@ void CTClientGame::SortTASSITANT()
 		sort_TASSITANT );
 }
 
-CString CTClientGame::GetWMIValue(char* type,wchar_t *value)
-{
-#ifndef _WIN32
-	return CString(_T("(null)"));
-#else 
-    CString ReturnValue = "(null)"; 
-    
-
-    HRESULT hResult; 
-  
-
-    hResult =  CoInitializeEx(0, COINIT_MULTITHREADED); 
-    if (FAILED(hResult)) { 
-        ReturnValue = "Error at CoInitializeEx"; 
-        return ReturnValue; 
-    } 
-  
-
-
-    hResult =  CoInitializeSecurity(NULL, -1,NULL,NULL,RPC_C_AUTHN_LEVEL_DEFAULT,RPC_C_IMP_LEVEL_IMPERSONATE,NULL,EOAC_NONE,NULL); 
-    if(FAILED(hResult)) { 
-        ReturnValue = "Error at CoInitializeSecurity"; 
-        CoUninitialize(); 
-        return ReturnValue; 
-    } 
-    
-
-
-    IWbemLocator *pLoc = NULL; 
-    hResult = CoCreateInstance(CLSID_WbemLocator,0,CLSCTX_INPROC_SERVER,IID_IWbemLocator,(LPVOID *)&pLoc); 
-  
-
-    if(FAILED(hResult)) { 
-        CoUninitialize(); 
-        ReturnValue = "Error at CoCreateInstance"; 
-        return ReturnValue; 
-    } 
-  
-
-
-    IWbemServices *pSvc = NULL; 
-    hResult = pLoc->ConnectServer(_bstr_t(L"ROOT\\CIMV2"), NULL,NULL,NULL,NULL,NULL,NULL,&pSvc); 
-    
-
-    if(FAILED(hResult)) { 
-        ReturnValue = "Error at Connecting Server"; 
-        pLoc->Release();     
-        CoUninitialize(); 
-        return ReturnValue; 
-    } 
-  
-
-
-    hResult = CoSetProxyBlanket(pSvc,RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,NULL,EOAC_NONE); 
-    if (FAILED(hResult)) { 
-        ReturnValue = "Error at CoSetProxyBlanket"; 
-        pSvc->Release(); 
-        pLoc->Release();     
-        CoUninitialize(); 
-        return ReturnValue; 
-    } 
-  
-
-
-    IEnumWbemClassObject* pEnumerator = NULL; 
-    hResult = pSvc->ExecQuery(bstr_t("WQL"),bstr_t(type),WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,NULL,&pEnumerator); 
-    if(FAILED(hResult)) { 
-       ReturnValue = "Error at ExecQuery"; 
-        pSvc->Release(); 
-        pLoc->Release(); 
-        CoUninitialize(); 
-        return ReturnValue; 
-    } 
-  
-
-
-    IWbemClassObject *pclsObj = NULL; 
-    ULONG uReturn = 0; 
-    if(pEnumerator) { 
-        HRESULT hr = pEnumerator->Next(WBEM_INFINITE, 1, &pclsObj, &uReturn); 
-        if(uReturn) { 
-            _variant_t var_val; 
-            hr = pclsObj->Get(value, 0, &var_val, 0, 0); 
-            _bstr_t str = var_val.operator _bstr_t(); 
-            ReturnValue = (char*)str; 
-            VariantClear(&var_val); 
-        } 
-        else { 
-
-
-            ReturnValue = "Error at pEnumerator->Next"; 
-        } 
-    } 
-    
-
-
-
-    pSvc->Release(); 
-    pLoc->Release(); 
-    pEnumerator->Release(); 
-    pclsObj->Release(); 
-    CoUninitialize(); 
-  
-
-    // Wenn alles geklappt hat Wert zur�ck geben! 
-    return ReturnValue;
-#endif 
-}
-
 void CTClientGame::ResetPopupMenu()
 {
 #ifdef NEW_IF
@@ -28325,22 +28145,6 @@ void CTClientGame::SetMsgMenuBlinkCD(BYTE bStatus)
 
 	pPopDlg->SetBlinkCD(bStatus);
 	
-}
-
-DWORD WINAPI CTClientGame::_OpenWebsiteSafely( LPVOID lpParam)
-{
-	((CTClientGame *) lpParam)->OpenWebsiteSafely();
-	return 0;
-}
-
-void CTClientGame::OpenWebsiteSafely()
-{
-	CTWindow::OpenURL(_T("http://4story.com/pvp/user_cp.php?m=cash_overview"));
-
-	if (GetInstance()->GetSession())
-		GetInstance()->GetMainWnd()->m_mapPendingMapSession.insert(MAPTPENDINGMAPSESSION::value_type(GetInstance()->GetSession()->m_bSvrID, GetInstance()->GetSession()->m_target));
-
-	GetInstance()->GetMainWnd()->OnClose(GetInstance()->GetSession(), 1);
 }
 
 CString CTClientGame::GetMACAddress()

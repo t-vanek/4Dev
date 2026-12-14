@@ -1,4 +1,8 @@
 {
+  "Account registration is unavailable on this server.": "Registrace účtů na tomto serveru není dostupná.",
+  "Payments are unavailable on this server.": "Platby na tomto serveru nejsou dostupné.",
+  "The web shop is unavailable on this server.": "Webový obchod na tomto serveru není dostupný.",
+  "Unable to open the website.": "Webovou stránku se nepodařilo otevřít.",
   "Level: %d": "Úroveň: %d",
   "Level %d player %s invites you to cooperate. Accept?": "Hráč na úrovni %d (%s) tě zve ke spolupráci. Přijmout?",
   "Assistant request result: %d": "Výsledek žádosti o spolupráci: %d",
@@ -135,5 +139,5 @@
   "Class: %s": "Povolání: %s",
   "Superior": "Nadřízený",
   "You cannot change your channel in the Battle.": "Během bitvy nemůžeš změnit kanál.",
-  "If you want to recover your security code, use our ticket system at www.4story.com/forum/": "Pro obnovení bezpečnostního kódu kontaktuj podporu na www.4story.com/forum/"
+  "Contact the server administrator to recover your security code.": "Pro obnovení bezpečnostního kódu kontaktuj správce serveru."
 }

@@ -58,7 +58,6 @@ CString CTSystemInfo::GetInfo() const
 	result  = "====================================\n";
 	result += "System Information\n";
 	result += "------------------------------------\n";
-	result += "Machine : " + m_strMachineName + "\n";
 	result += "Language : " + m_strLanguages + "\n";
 	result += "Processor : " + m_strProcessor + "\n";
 	result += "Memory : " + m_strPhysicalMemory + "\n";
@@ -90,15 +89,6 @@ void CTSystemInfo::InitSystemInfo(IDxDiagContainer* pDxDiagRoot)
     {
         VARIANT var;
         VariantInit( &var );
-
-        hr = pDxDiagSystemInfo->GetProp( L"szMachineNameLocalized", &var );
-        if( SUCCEEDED(hr) && var.vt == VT_BSTR && SysStringLen( var.bstrVal ) != 0 )
-		{
-			char temp[256];
-            WideCharToMultiByte(CP_ACP, 0, var.bstrVal, -1, temp, sizeof(temp), NULL, NULL);
-			m_strMachineName = temp;
-		}
-        VariantClear( &var );
 
 		hr = pDxDiagSystemInfo->GetProp( L"szOSEnglish", &var );
         if( SUCCEEDED(hr) && var.vt == VT_BSTR && SysStringLen( var.bstrVal ) != 0 )

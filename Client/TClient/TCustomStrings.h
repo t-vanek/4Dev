@@ -9,8 +9,6 @@
 #define TSTR_ITEMCOOLDOWN_WARN			"This Item still has a Cooldown ! Please try again when the Cooldown has expired."
 #define TSTR_FORBIDDEN_WHILEMOVE		"You can' t do this while moving!"
 #define TSTR_WHIP_NOTMOUNTED			CTChart::Localize("You only can use your whip on your mount!")
-#define TSTR_TWITTERLINK				"http://twitter.com"
-#define TSTR_FACEBOOKLINK				"https://www.facebook.com/4Story/"
 
 //Utilitybar
 #define TSTR_WALKTO_AUCTIONEER			"Walking to the Auctioneer!"
