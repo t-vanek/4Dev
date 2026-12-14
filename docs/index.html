@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d0f12">
+  <meta name="description" content="4Dev je komunitní projekt pro 4Story. Zdrojový kód serverů a klienta, přehled změn a návod ke spuštění hry na vlastním počítači.">
+  <title>4Dev — Server a klient pro 4Story</title>
+  <link rel="icon" href="assets/crest.svg">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="github" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.23c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.31-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.23v3.29c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24">
+      <path d="M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+    </symbol>
+    <symbol id="feather" viewBox="0 0 24 24">
+      <path d="M4 20C6 13 7 4 22 2c-1 4-2 6-5 9l-5 1 3 1c-3 3-7 5-11 7Zm-2 2L16 8"/>
+    </symbol>
+    <symbol id="server" viewBox="0 0 24 24">
+      <rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/>
+      <path d="M6 7h1m-1 10h1"/>
+    </symbol>
+    <symbol id="client" viewBox="0 0 24 24">
+      <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>
+    </symbol>
+    <symbol id="calendar" viewBox="0 0 24 24">
+      <rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>
+    </symbol>
+  </svg>
+
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#home"><img src="assets/crest.svg" alt="" width="39" height="44">4Dev</a>
+      <nav id="nav">
+        <a href="#home" aria-current="location" data-en="Home">Úvod</a>
+        <a href="#patch-notes">Patch notes</a>
+        <a href="#about" data-en="About">O projektu</a>
+        <a href="#docs" data-en="Documentation">Dokumentace</a>
+      </nav>
+      <div class="actions">
+        <details class="language">
+          <summary><span class="flag" aria-hidden="true"></span><span data-en="EN">CZ</span><svg><use href="#down"/></svg></summary>
+          <div>
+            <a href="?lang=cs" lang="cs"><span class="flag cz"></span>Čeština</a>
+            <a href="?lang=en" lang="en"><span class="flag gb"></span>English</a>
+          </div>
+        </details>
+        <a class="button repo" href="https://github.com/t-vanek/4Dev"><svg><use href="#github"/></svg>GitHub<svg class="external"><use href="#out"/></svg></a>
+        <button id="menu" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="home">
+      <img class="panorama" src="assets/guardian.webp" fetchpriority="high" alt="">
+      <div class="wrap intro">
+        <p class="eyebrow" data-en="4Story community project">Komunitní projekt 4Story</p>
+        <h1><span>4</span>Dev</h1>
+        <p class="lead" data-en="We’re building a server and modern client for 4Story. Run your own world of Iberia on your PC.">Vyvíjíme server a moderního klienta pro 4Story. Spusťte si vlastní svět Iberie na svém počítači.</p>
+        <div class="buttons">
+          <a class="button primary" href="#docs"><svg><use href="#book"/></svg><span data-en="Get started">Jak začít</span></a>
+          <a class="button" href="https://github.com/t-vanek/4Dev"><svg><use href="#github"/></svg><span data-en="Source code">Zdrojový kód</span></a>
+        </div>
+      </div>
+      <a class="divider" href="#news" aria-labelledby="news-heading"><span><svg><use href="#down"/></svg></span></a>
+    </section>
+
+    <section id="patch-notes" class="wrap block">
+      <span id="news"></span>
+      <div class="section-head">
+        <h2><svg><use href="#feather"/></svg><span id="news-heading" data-en="Development news">Novinky z vývoje</span></h2>
+        <button class="link" id="toggle" aria-expanded="false" aria-controls="archive">
+          <span data-en="All patch notes">Všechny patch notes</span><svg><use href="#arrow"/></svg>
+        </button>
+      </div>
+      <div id="cards"></div>
+      <div id="archive" hidden>
+        <div class="filters"></div>
+        <div id="updates"></div>
+        <a class="link" href="https://github.com/t-vanek/4Dev/blob/main/PATCHNOTES.md"><span data-en="Full changelog on GitHub">Úplná historie na GitHubu</span><svg><use href="#out"/></svg></a>
+      </div>
+      <noscript><a href="https://github.com/t-vanek/4Dev/blob/main/PATCHNOTES.md">Přehled změn na GitHubu</a></noscript>
+    </section>
+
+    <section id="about" class="wrap block">
+      <h2 data-en="About 4Dev">O projektu 4Dev</h2>
+      <p data-en="4Dev brings the 4Story community together to develop the game’s servers and client. Our first goal is to restore the original gameplay. We’re still checking quests, character saves and game modes against the reference client.">V projektu 4Dev společně vyvíjíme servery a klienta pro komunitu 4Story. Naším prvním cílem je obnovit původní průběh hry. Stále ověřujeme úkoly, ukládání postav a herní režimy podle referenčního klienta.</p>
+      <div class="components">
+        <article>
+          <h3><svg><use href="#server"/></svg><span data-en="Game servers">Herní servery</span></h3>
+          <p data-en="Five .NET services handle login, the game world, maps, updates and administration. Docker starts them together with SQL Server.">Pět služeb v .NET zajišťuje přihlášení, chod světa, mapy, aktualizace a správu. V Dockeru je spustíte společně s databází SQL Server.</p>
+          <a class="link" href="https://github.com/t-vanek/4Dev/tree/main/Servers"><span data-en="Server code">Kód serverů</span><svg><use href="#out"/></svg></a>
+        </article>
+        <article>
+          <h3><svg><use href="#client"/></svg><span data-en="Game client">Herní klient</span></h3>
+          <p data-en="The 64-bit C++ client uses SDL3 for input and window management and bgfx for rendering. DirectX 12 lets you switch between classic and modern graphics.">64bitový klient v C++ využívá SDL3 pro ovládání a správu okna a bgfx pro vykreslování. Na DirectX 12 můžete přepínat mezi klasickou a moderní grafikou.</p>
+          <a class="link" href="https://github.com/t-vanek/4Dev/tree/main/Client"><span data-en="Client code">Kód klienta</span><svg><use href="#out"/></svg></a>
+        </article>
+      </div>
+    </section>
+
+    <section id="docs" class="wrap block">
+      <h2><svg><use href="#book"/></svg><span data-en="Documentation">Dokumentace</span></h2>
+      <p data-en="Start with the Windows setup guide. You’ll need Git LFS, Docker Desktop, PowerShell 7.4 or newer, Visual Studio with C++ tools and both database backups.">Začněte instalačním návodem pro Windows. Připravte si Git LFS, Docker Desktop, PowerShell 7.4 nebo novější, Visual Studio s nástroji pro C++ a obě databázové zálohy.</p>
+      <div class="resources">
+        <a href="https://github.com/t-vanek/4Dev/blob/main/INSTALLATION.md"><span data-en="Installation and first launch">Instalace a první spuštění</span><svg><use href="#out"/></svg></a>
+        <a href="https://github.com/t-vanek/4Dev/blob/main/README.md"><span data-en="Repository structure and server tests">Struktura projektu a testy serverů</span><svg><use href="#out"/></svg></a>
+        <a href="https://github.com/t-vanek/4Dev/blob/main/Client/BUILD-CMAKE.md"><span data-en="Building the client with CMake">Sestavení klienta přes CMake (EN)</span><svg><use href="#out"/></svg></a>
+        <a href="https://github.com/t-vanek/4Dev/blob/main/PATCHNOTES.md"><span data-en="Complete changelog">Úplný přehled změn</span><svg><use href="#out"/></svg></a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <a href="#home" class="brand"><img src="assets/crest.svg" width="29" height="33" alt="">4Dev</a>
+      <span data-en="An independent 4Story community project">Nezávislý komunitní projekt pro 4Story</span>
+      <a href="https://github.com/t-vanek/4Dev" class="link"><svg><use href="#github"/></svg>GitHub</a>
+    </div>
+  </footer>
+
+  <dialog aria-labelledby="headline">
+    <form method="dialog"><button aria-label="Zavřít" autofocus><svg><use href="#cross"/></svg></button></form>
+    <img alt="">
+    <article>
+      <div class="meta"></div>
+      <h2 id="headline"></h2>
+      <p></p>
+      <ul></ul>
+      <a class="link"><span data-en="Full details on GitHub">Podrobnosti na GitHubu</span><svg><use href="#out"/></svg></a>
+    </article>
+  </dialog>
+</body>
+</html>
