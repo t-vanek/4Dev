@@ -3,7 +3,8 @@
 // [0..3] inverse camera, [4..11] sun, [12] viewport, [13] eye/time,
 // [14] direction to sun/projection scale, [15..18] camera projection.
 // [19] CSM enabled, SSAO samples, bloom strength, FXAA enabled.
-// [20] reflection steps, exposure, CSM fade end, unused.
+// [20] reflection steps, exposure, CSM fade end, terrain sheen scale
+// (-1 disables world sheen for diagnosis, -2 visualizes the terrain tag).
 uniform vec4 u_scene[21];
 
 vec3 relativePositionAt(vec2 uv, float z)

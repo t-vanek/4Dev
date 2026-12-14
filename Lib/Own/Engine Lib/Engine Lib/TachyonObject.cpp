@@ -115,6 +115,7 @@ CTachyonObject::~CTachyonObject()
 
 void CTachyonObject::Release()
 {
+	m_visualLod.clear();
 	if( m_OBJ.m_pOBJ && m_OBJ.m_pOBJ->m_pRES )
 		m_OBJ.m_pOBJ->m_pRES->ReleaseOBJ(m_OBJ.m_pOBJ);
 
@@ -386,6 +387,7 @@ void CTachyonObject::RemoveSFX(
 
 void CTachyonObject::InitOBJ( LPOBJECT pOBJ)
 {
+	m_visualLod.clear();
 	LPOBJECT pPREV = m_OBJ.m_pOBJ;
 
 	m_mapCOLOR.clear();
@@ -1437,6 +1439,38 @@ void CTachyonObject::RenderSILHOUETTE( CD3DDevice *pDevice, CD3DCamera *pCamera,
 }
 
 
+int CTachyonObject::VisualLevel(CTachyonMesh* mesh, float distance)
+{
+	if(!m_bLOD || mesh->m_vDist.empty()) return 0;
+	const int raw = mesh->GetLevel(distance);
+	auto* fx = WorldEffects();
+	if(!fx || !fx->casters || (!fx->stabilizeLod && !fx->lodLog)) return raw;
+
+	auto it = m_visualLod.begin();
+	while(it != m_visualLod.end() && it->mesh != mesh) ++it;
+	if(it == m_visualLod.end())
+	{
+		m_visualLod.push_back({mesh});
+		it = m_visualLod.end()-1;
+		it->serial = ++fx->lodSerial;
+	}
+	auto& state = *it;
+	const float scale = CTachyonMesh::m_fLevelFactor;
+	if(state.frame == fx->visualFrame && state.scale == scale) return state.shown;
+	const bool continuous = state.frame && state.frame+1 == fx->visualFrame && state.scale == scale;
+	const int shown = continuous && fx->stabilizeLod ?
+		TVisualLod::Select(mesh->m_vDist,scale,distance,raw,state.shown) : raw;
+	if(fx->lodLog && (!continuous || state.raw != raw || state.shown != shown))
+		fprintf(fx->lodLog,"%llu,%u,%u,%lu,%.4f,%.2f,%d,%d,%d,%d,%d\n",
+			fx->visualFrame,state.serial,unsigned(mesh->m_bFileID),mesh->m_dwPOS,distance,scale,
+			continuous ? state.raw : -1,raw,continuous ? state.shown : -1,shown,int(fx->shadowOnly));
+	state.frame = fx->visualFrame;
+	state.scale = scale;
+	state.raw = raw;
+	state.shown = shown;
+	return shown;
+}
+
 void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBlend)
 {
 	TPERF_COUNT( "renders", 1);
@@ -1709,7 +1743,7 @@ void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBl
 			}
 
 			if( pPART->m_pMESH->m_bVBType != VBTYPE_GLOBAL || pPART->m_pMESH->m_bUseVB )
-				pPART->m_pMESH->Render( pDevice->m_pDevice, pPART->m_dwIndex, m_bLOD ? pPART->m_pMESH->GetLevel(fDIST) : 0);
+				pPART->m_pMESH->Render( pDevice->m_pDevice, pPART->m_dwIndex, VisualLevel(pPART->m_pMESH,fDIST));
 
 			if(bPSC)
 				pDevice->m_pDevice->SetTextureStageState( 0, D3DTSS_CONSTANT, 0xFFFFFFFF);
@@ -1734,7 +1768,11 @@ void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBl
 			pEQUIP->m_bAlpha = m_bAlpha;
 			pEQUIP->m_bLOD = m_bLOD;
 			pEQUIP->m_bZWrite = m_bZWrite && zWrite;
+			auto* effects = WorldEffects();
+			const bool attached = effects && effects->attachmentPass;
+			if(effects) effects->attachmentPass = effects->actorPass;
 			pEQUIP->Render(pDevice, pCamera);
+			if(effects) effects->attachmentPass = attached;
 			pEQUIP->m_vPosition = saved;
 			pEQUIP->m_bAlpha = alpha;
 			pEQUIP->m_bLOD = lod;
@@ -1742,15 +1780,19 @@ void CTachyonObject::Render(CD3DDevice *pDevice, CD3DCamera *pCamera, BYTE bNoBl
 		}
 	}
 
-	CalcSND( &m_mapOBJSNDINST, &m_mapOBJSND, m_fActTime, m_dwOBJSNDFuncID);
-	CalcSND( &m_mapACTSNDINST, &m_mapACTSND, m_fActTime, m_dwACTSNDFuncID);
-	CalcSND( &m_mapANISNDINST, &m_mapANISND, m_fActTime, m_dwANISNDFuncID);
-
-	if( m_bSFX )
+	const auto* fx = WorldEffects();
+	if(!fx || !fx->shadowOnly)
 	{
-		CalcSFX( pDevice, &m_vOBJSFX);
-		CalcSFX( pDevice, &m_vACTSFX);
-		CalcSFX( pDevice, &m_vANISFX);
+		CalcSND( &m_mapOBJSNDINST, &m_mapOBJSND, m_fActTime, m_dwOBJSNDFuncID);
+		CalcSND( &m_mapACTSNDINST, &m_mapACTSND, m_fActTime, m_dwACTSNDFuncID);
+		CalcSND( &m_mapANISNDINST, &m_mapANISND, m_fActTime, m_dwANISNDFuncID);
+
+		if( m_bSFX )
+		{
+			CalcSFX( pDevice, &m_vOBJSFX);
+			CalcSFX( pDevice, &m_vACTSFX);
+			CalcSFX( pDevice, &m_vANISFX);
+		}
 	}
 
 	pDevice->m_pDevice->SetTextureStageState( 0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);

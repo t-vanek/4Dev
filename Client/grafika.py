@@ -27,6 +27,7 @@ def report(prefix):
     if not file.exists():
         return result + ["Klient nevytvořil soubor se snímky."]
     entries, times, moving, terrain = [], [], [], []
+    foreground, foreground_gpu = [], {}
     last_world = False
     start = end = None
     failures = skipped = 0
@@ -71,6 +72,10 @@ def report(prefix):
                 waits_max = max(waits_max, int(row.get("fence_waits", 0)))
             # D3D12 timestamp queries arrive later and can repeat across CPU frames.
             sample = row.get("gpu_sample_frame")
+            if row.get("foreground") == "1":
+                foreground.append(dt)
+                if sample and int(row["gpu_sample_us"]) > 0:
+                    foreground_gpu[sample] = int(row["gpu_sample_us"])
             if sample and sample != last_gpu and int(row["gpu_sample_us"]) > 0:
                 gpu.append(int(row["gpu_sample_us"]))
                 last_gpu = sample
@@ -98,6 +103,13 @@ def report(prefix):
         return result + ["Vstup do světa nebyl zaznamenán."]
     result.append("První interval při každém vstupu do světa v ms — " + ", ".join(f"{e/1000:.2f}" for e in entries))
     result.append(describe("Ve světě bez vstupů", times))
+    if foreground:
+        result.append(describe("V popředí bez vstupů", foreground) +
+                      f", nad 100 ms {sum(t > 100000 for t in foreground)}.")
+        if foreground_gpu:
+            samples_gpu = sorted(foreground_gpu.values())
+            result.append(f"GPU — {len(samples_gpu)} unikátních vzorků přijatých v popředí, "
+                          f"P99 {samples_gpu[math.ceil(0.99*len(samples_gpu))-1]/1000:.3f} ms.")
     if fences:
         fences.sort()
         result.append(f"Čekání CPU na dokončení příkazů GPU mimo vstupy — "
@@ -146,8 +158,26 @@ def report(prefix):
     else:
         result.append(f"Rozlišení {samples[0]['width']} × {samples[0]['height']}. Vzorkuje se první a každý 120. snímek efektů.")
         effects = [("shadow_draws", "CSM"), ("water_draws", "Voda"), ("wind_draws", "Vítr")]
+        if "look" in samples[0]:
+            states = {(s["look"], s["profile"], s["exposure"], s["bloom"]) for s in samples}
+            for look, profile, exposure, bloom in sorted(states):
+                result.append(f"Varianta {look}, profil {profile}, expozice {exposure} %, záře {bloom} %.")
+            if len(states) > 1:
+                result.append("Nastavení se během měření měnilo. Pro srovnání použij samostatné běhy.")
+            effects.extend([("terrain_draws", "Terén"), ("detail_draws", "Detailní vrstva terénu"),
+                            ("mip_draws", "Detailní vrstva s mipmapami")])
         if "ridge_draws" in samples[0]:
             effects.append(("ridge_draws", "Vzdálené hřebeny"))
+        if "shadow_check" in samples[0]:
+            for mode, size in sorted({(s["shadow_check"], s["shadow_size"]) for s in samples}):
+                result.append(f"Stíny {mode}, rozlišení kaskády {size} px.")
+            effects.extend([("offscreen_draws", "Blízké stíny mimo záběr"),
+                            ("offscreen_foliage", "Z toho vegetace mimo záběr")])
+        if "aa" in samples[0]:
+            modes = {"0": "vypnuto", "1": "FXAA", "2": "SMAA 1x"}
+            for aa, stable in sorted({(s["aa"], s["stable_lod"]) for s in samples}):
+                result.append(f"Vyhlazování {modes.get(aa, aa)}, stabilizace detailů {'zapnuta' if stable == '1' else 'vypnuta'}.")
+            effects.extend([("foliage_draws", "Listí"), ("foliage_mips", "Listí s mipmapami")])
         if "outdoor_fog_draws" in samples[0]:
             effects.append(("outdoor_fog_draws", "Upravená mlha na venkovních površích"))
         if "actor_casters" in samples[0]:
@@ -161,6 +191,17 @@ def report(prefix):
             active = sum(row["exterior"] == "1" for row in samples)
             result.append(f"Venkovní mlha podle vzdálenosti byla zapnutá v {active} z {len(samples)} vzorků.")
         result.append("Počítadla potvrzují odeslání vykreslovacích příkazů. Výsledek posuď také na obrazovce.")
+    lod = Path(prefix + "-lod.csv")
+    if lod.exists():
+        raw = shown = deferred = 0
+        with lod.open(newline="") as stream:
+            for row in csv.DictReader(stream):
+                if row.get("shadow_only") != "0" or row["prev_raw"] == "-1":
+                    continue
+                raw += row["prev_raw"] != row["raw"]
+                shown += row["prev_shown"] != row["shown"]
+                deferred += row["prev_raw"] != row["raw"] and row["shown"] != row["raw"]
+        result.append(f"Změny detailu v záběru za celý běh — původní výběr {raw}, vykresleno {shown}, odloženo při překročení hranice {deferred}.")
     return result
 
 

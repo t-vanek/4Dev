@@ -20,7 +20,10 @@
 #include "TThread.h"
 #include "TPerfLap.h"
 #include "TWorldFrame.h"
+#include "TAaBenchmark.h"
+#include "TResizeCheck.h"
 #include "TWorldEffects.h"
+#include "TSmaa.h"
 #include "TString.h"
 #include "TFile.h"
 
@@ -2221,16 +2224,67 @@ namespace
 
 		HRESULT Reset( D3DPRESENT_PARAMETERS *pPresentationParameters) override
 		{
-			ReleaseTargets();
-			m_vPRESENT = *pPresentationParameters;
-			m_vSWAPCHAIN.width = m_vPRESENT.BackBufferWidth;
-			m_vSWAPCHAIN.height = m_vPRESENT.BackBufferHeight;
-			bgfx::reset( GetResetFlags(m_vPRESENT), &m_vSWAPCHAIN);
+			if(!pPresentationParameters)
+				return D3DERR_INVALIDCALL;
+			const UINT w = pPresentationParameters->BackBufferWidth;
+			const UINT h = pPresentationParameters->BackBufferHeight;
+			const auto limit = bgfx::getCaps()->limits.maxTextureSize;
+			if(!w || !h || w > limit || h > limit)
+				return D3DERR_INVALIDCALL;
 
-			m_pBACKBUF->m_vDESC.Width = m_pZBUF->m_vDESC.Width = m_vPRESENT.BackBufferWidth;
-			m_pBACKBUF->m_vDESC.Height = m_pZBUF->m_vDESC.Height = m_vPRESENT.BackBufferHeight;
+			auto next = m_vSWAPCHAIN;
+			next.width = w;
+			next.height = h;
+			const bool resize = w != m_vSWAPCHAIN.width || h != m_vSWAPCHAIN.height;
+			const bool sync = resize && m_nRenderer == bgfx::RendererType::Direct3D12;
+			if(sync)
+			{
+				char line[160];
+				sprintf_s(line, "DX12 reset frame=%u %ux%u -> %ux%u\n", unsigned(g_dwFrame),
+					m_vSWAPCHAIN.width, m_vSWAPCHAIN.height, w, h);
+				CTCallbackBGFX::Log(line);
+				// A minimized window can skip Present. Never remap queued draws
+				// to the new back buffer when bgfx::reset clears view bindings.
+				if(m_bViewOpen)
+					bgfx::frame(BGFX_FRAME_FLUSH);
+				bgfx::tclientResizeResult() = S_OK;
+			}
+			bgfx::reset(GetResetFlags(*pPresentationParameters), &next);
+			if(sync)
+			{
+				// Submit the resize alone. preReset drains the GPU queue before
+				// the old scene is retired. No blank frame is presented.
+				bgfx::frame(BGFX_FRAME_FLUSH);
+				const HRESULT hr = bgfx::tclientResizeResult();
+				if(FAILED(hr))
+				{
+					bgfx::reset(GetResetFlags(m_vPRESENT), &m_vSWAPCHAIN);
+					m_bViewOpen = FALSE;
+					m_nView = 0;
+					return hr;
+				}
+			}
+			if(resize)
+				ReleaseScreenTargets();
+			m_vPRESENT = *pPresentationParameters;
+			m_vSWAPCHAIN = next;
+
+			m_pBACKBUF->m_vDESC.Width = w;
+			m_pBACKBUF->m_vDESC.Height = h;
 			m_pBACKBUF->m_vDATA.clear();
-			m_pZBUF->m_vDATA.clear();
+			// A depth surface owns a lazy GPU texture. Its serial is also the
+			// cache key in CTTextureBGFX::GetFrameBuffer. Replace both together.
+			if(resize || m_pZBUF->m_vDESC.Format != m_vPRESENT.AutoDepthStencilFormat)
+			{
+				m_pZBUF->Release();
+				m_pZBUF = new CTSurfaceBGFX(w, h, m_vPRESENT.AutoDepthStencilFormat, D3DUSAGE_DEPTHSTENCIL, D3DPOOL_DEFAULT);
+			}
+			else
+				m_pZBUF->m_vDATA.clear();
+			SetDepthStencilSurface(m_pZBUF);
+			SetRenderTarget(0, m_pBACKBUF);
+			m_bViewOpen = FALSE;
+			m_nView = 0;
 
 			// Like D3D9, a reset returns every state to its default.
 			ResetStates();
@@ -2262,10 +2316,10 @@ namespace
 			PaceFrame();
 			int64_t nSubmit = (profile || m_pFrameCSV) ? bx::getHPCounter() : 0;
 			m_vGL.Acquire();
-			bgfx::frame();
+			const uint32_t submitted = bgfx::frame();
 			m_vGL.Release();
 			if(profile || m_pFrameCSV)
-				UpdatePerf(nSubmit);
+				UpdatePerf(nSubmit,submitted);
 			if(m_pFrameCSV)
 				AdvanceCapture();
 			else
@@ -3110,7 +3164,7 @@ namespace
 
 		static uint32_t GetResetFlags( const D3DPRESENT_PARAMETERS& vPresent)
 		{
-			return BGFX_RESET_MAXANISOTROPY | (vPresent.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE ? BGFX_RESET_NONE : BGFX_RESET_VSYNC);
+			return BGFX_RESET_MAXANISOTROPY | (TAaBenchmark::Requested() || vPresent.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE ? BGFX_RESET_NONE : BGFX_RESET_VSYNC);
 		}
 
 		static BOOL ReadFile( LPCSTR pFileName, std::vector<BYTE>& vDATA)
@@ -3327,7 +3381,14 @@ namespace
 			{
 				m_pFrameCSV = TFileOpen( pCSV, "wx");
 				if(m_pFrameCSV)
-					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us,poses,missing_poses,palettes,palette_matrices,rigid_actor_draws,player_draws,mounted,map_load_us,map_wait_us,map_visible_us,flip_wait_us,reuse_wait_us,fence_waits,fence_deferred,gpu_sample_frame,gpu_sample_us,queue_submissions,foreground,pace_period,pace_limit,pace_us\n", m_pFrameCSV);
+				{
+					fputs("frame_us,submit_us,draws,fast_draws,skipped,views,texture_uploads,texture_failures,texture_bindings,uv_builds,world,optimized,period,static_objects,dynamic_objects,skinned_draws,packed_matrices,static_camera_hits,sampler_hits,direct_levels,objects_us,upload_mode,staging_bytes,pooled_copies,dedicated_copies,new_pages,reused_textures,terrain_rects,stalls_mode,buffer_copies,pooled_buffers,texture_creates,terrain_blocks,game_us,ui_us,upload_cpu_us,check_us,selection_us,indices_us,terrain_tex_us,fence_us,present_us,latency_us,release_us,tex_create_us,tex_update_us,buffer_us,pipeline_us,queue_us,buffer_creates,max_buffer_bytes,buffer_create_us,released_resources,ui_quads,ui_prepared,panel_prepare_us,poses,missing_poses,palettes,palette_matrices,rigid_actor_draws,player_draws,mounted,map_load_us,map_wait_us,map_visible_us,flip_wait_us,reuse_wait_us,fence_waits,fence_deferred,gpu_sample_frame,gpu_sample_us,queue_submissions,foreground,pace_period,pace_limit,pace_us", m_pFrameCSV);
+					if(TAaBenchmark::Requested())
+						fputs(",submitted,run,attempt,orbit_us,aa,width,height,profile,exposure,map,x,z,yaw,pitch,zoom,valid",m_pFrameCSV);
+					if(TResizeCheck::Requested())
+						fputs(",submitted,step,aa,width,height,layout,valid",m_pFrameCSV);
+					fputc('\n',m_pFrameCSV);
+				}
 				capture.recording = m_pFrameCSV != nullptr;
 				const char* pacing = getenv("TCLIENT_PACING");
 				m_pacingTest = pacing && !strcmp(pacing, "compare");
@@ -3768,7 +3829,7 @@ namespace
 			return dwSource == D3DMCS_COLOR1 ? 1.0f : dwSource == D3DMCS_COLOR2 ? 2.0f : 0.0f;
 		}
 
-		void SetVertexUniforms( DWORD dwShader)
+		void SetVertexUniforms( DWORD dwShader, float actorLight)
 		{
 			BOOL bBlend = (dwShader & 3) == 2;
 			DWORD dwBlend = m_vRS[D3DRS_VERTEXBLEND];
@@ -3840,7 +3901,7 @@ namespace
 			SetVec4( &vVS[20], m_vVIEWPORT.MinZ, m_vVIEWPORT.MaxZ, m_bHomogeneousDepth ? 1.0f : 0.0f, DWToFloat(m_vRS[D3DRS_DEPTHBIAS]));
 			SetVec4( &vVS[24], fFogMode, DWToFloat(m_vRS[D3DRS_FOGSTART]), DWToFloat(m_vRS[D3DRS_FOGEND]), DWToFloat(m_vRS[D3DRS_FOGDENSITY]));
 			SetVec4( &vVS[28], m_vRS[D3DRS_RANGEFOGENABLE] ? 1.0f : 0.0f, m_vRS[D3DRS_FOGENABLE] ? 1.0f : 0.0f, m_bFlipY ? 1.0f : 0.0f, 0.0f);
-			SetVec4( &vVS[32], m_vCAMERA.x, m_vCAMERA.y, m_vCAMERA.z, 1.0f);
+			SetVec4( &vVS[32], m_vCAMERA.x, m_vCAMERA.y, m_vCAMERA.z, actorLight);
 			SendUniform( m_vVSU, vVS, VS_PARAMS);
 
 			FLOAT vMATERIAL[16];
@@ -4034,6 +4095,11 @@ namespace
 				vPS[16 + i] = DWToFloat(m_vSAMP[i][D3DSAMP_MIPMAPLODBIAS]);
 				ColorToVec4( m_vTSS[i][D3DTSS_CONSTANT], &vPS[20 + i * 4]);
 			}
+			// Only the repeating detail sample. Leave the base tile, geometry
+			// texture and cached sampler state alone for all subsequent draws.
+			if(terrainDetail && m_fx.filterDetail && m_vSTAGEBOUND[0] &&
+				static_cast<CTTextureBGFX*>(m_pTEXTURE[0])->m_nLevels > 1)
+				vPS[16] += 0.25f;
 			SendUniform( m_vPSU, vPS, PS_PARAMS);
 		}
 
@@ -4194,14 +4260,16 @@ namespace
 					dwOpA = GetBlendEquation(m_vRS[D3DRS_BLENDOPALPHA]);
 				}
 
-				// The X8 backbuffer has no application alpha. Its private HDR
-				// scene starts at 1; mark depth-writing skinned pixels with 0.
-				// RGB still uses the original source alpha for cutout borders.
+				// Only the private HDR scene stores surface tags. Terrain uses
+				// standard source-over, so alpha tends to 191/255 independently
+				// of the number of tile layers. Preserve RGB and cutout coverage.
+				const bool ground = worldMesh && terrain && m_fx.matte &&
+					(dwState & BGFX_STATE_WRITE_Z) && !actor &&
+					dwSrc == BGFX_STATE_BLEND_SRC_ALPHA && dwDest == BGFX_STATE_BLEND_INV_SRC_ALPHA;
 				if(worldMesh && (dwState & BGFX_STATE_WRITE_Z))
 				{
 					dwState |= BGFX_STATE_WRITE_A;
-					// Restore the non-actor mask if a closer prop occludes a character.
-					dwSrcA = actor ? BGFX_STATE_BLEND_ZERO : BGFX_STATE_BLEND_ONE;
+					dwSrcA = actor ? BGFX_STATE_BLEND_ZERO : ground ? BGFX_STATE_BLEND_FACTOR : BGFX_STATE_BLEND_ONE;
 					dwDestA = actor ? BGFX_STATE_BLEND_ZERO : BGFX_STATE_BLEND_INV_SRC_ALPHA;
 					dwOpA = BGFX_STATE_BLEND_EQUATION_ADD;
 				}
@@ -4210,6 +4278,7 @@ namespace
 
 				D3DCOLOR dwFactor = m_vRS[D3DRS_BLENDFACTOR];
 				*pFactor = (dwFactor << 8) | (dwFactor >> 24);
+				if(ground) *pFactor = 191;
 			}
 			else if(actor && (dwState & BGFX_STATE_WRITE_Z))
 			{
@@ -4330,10 +4399,16 @@ namespace
 			// Check the actual stage-0 material per part, including mixed meshes.
 			const bool foliage = geometry && casters && plantHeight > 0 && cutout &&
 				(vLayout.m_dwShader & 3) == 0 && m_pTEXTURE[0]->m_bWindFoliage;
+			if(foliage && !shadowOnly && m_fx.stats)
+			{
+				++m_fx.leaves;
+				if(static_cast<CTTextureBGFX*>(m_pTEXTURE[0])->m_nLevels > 1)
+					++m_fx.leafMips;
+			}
 			const bool sway = foliage && m_fx.windStrength > 0;
 			const bool ridge = geometry && distant;
 			DWORD programKey = vLayout.m_dwShader | (surface ? PROGRAM_WATER : bFast ? PROGRAM_FAST : 0);
-			if(ridge || foliage)
+			if(!shadowOnly && (ridge || foliage))
 			{
 				SetLandscape(ridge ? 1.0f : 2.0f);
 				programKey |= PROGRAM_LANDSCAPE;
@@ -4358,11 +4433,21 @@ namespace
 				m_nTextureBindings++;
 			}
 
-			SetVertexUniforms(vLayout.m_dwShader);
-			SetPixelUniforms( bFast, vFAST, geometry && exterior && casters && !distant && !surface);
+			const bool actor = geometry && casters && (actorPass || (vLayout.m_dwShader & 3) == 2);
+			float actorLight = 0;
+			if(actor && actorPass && exterior && !shadowOnly && m_fx.actorLighting &&
+				(vLayout.m_dwShader & 4) && m_vRS[D3DRS_LIGHTING] && m_vRS[D3DRS_ZWRITEENABLE] &&
+				(m_vRS[D3DRS_COLORWRITEENABLE] & D3DCOLORWRITEENABLE_RED))
+			{
+				actorLight = attachmentPass ? 2.0f : 1.0f;
+				if(attachmentPass) ++m_fx.attachmentDraws;
+				else ++m_fx.actorDraws;
+			}
+			SetVertexUniforms(vLayout.m_dwShader,actorLight);
+			if(!shadowOnly)
+				SetPixelUniforms( bFast, vFAST, geometry && exterior && casters && !distant && !surface);
 
 			uint32_t dwFactor;
-			const bool actor = geometry && casters && (actorPass || (vLayout.m_dwShader & 3) == 2);
 			if(actor && (vLayout.m_dwShader & 3) == 0 && WorldCapture().recording)
 				++WorldCapture().frame.rigidActorDraws;
 			uint64_t dwState = GetState( nType, &dwFactor, geometry && casters, actor);
@@ -4381,21 +4466,42 @@ namespace
 			}
 			if(surface)
 			{
+				SetLandscape(m_fx.sky ? 0.0f : -1.0f);
 				bgfx::setTexture(4, m_fx.waterSampler, bgfx::getTexture(m_fx.snapshot), FX_LINEAR);
 				bgfx::setUniform(m_fx.sceneData, m_fx.data, Effects::SceneVectors);
 				dwState &= ~(BGFX_STATE_BLEND_MASK | BGFX_STATE_BLEND_EQUATION_MASK);
 				++m_fx.waterDraws;
 			}
+			if(geometry && terrain && m_fx.stats)
+			{
+				++m_fx.terrainDraws;
+				if(terrainDetail && m_vSTAGEBOUND[0])
+				{
+					++m_fx.detailDraws;
+					if(static_cast<CTTextureBGFX*>(m_pTEXTURE[0])->m_nLevels > 1)
+						++m_fx.mipDraws;
+				}
+			}
 			float wind[4] = {};
 			if(sway)
 			{
 				SetVec4(wind, m_fx.data[55], rootY, 1.0f/plantHeight, m_fx.windStrength * fminf(0.16f, 0.075f*plantHeight));
-				++m_fx.windDraws;
+				if(!shadowOnly) ++m_fx.windDraws;
 			}
-			SendUniform(m_fx.wind, wind, 1);
+			if(!shadowOnly) SendUniform(m_fx.wind, wind, 1);
 			const bool cast = geometry && casters && m_fx.data[76] > 0 && (dwState & BGFX_STATE_WRITE_Z) &&
 				(dwState & BGFX_STATE_DEPTH_TEST_MASK) && (cutout || !m_vRS[D3DRS_ALPHABLENDENABLE] ||
 				(m_vRS[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA && m_vRS[D3DRS_DESTBLEND] == D3DBLEND_INVSRCALPHA));
+			if(shadowOnly)
+			{
+				if(cast && !actor)
+				{
+					SubmitCascades(vLayout.m_dwShader, dwState, wind, cutout, false);
+					if(foliage) ++m_fx.offscreenFoliage;
+				}
+				else bgfx::discard();
+				return D3D_OK;
+			}
 			bgfx::setState(dwState, dwFactor);
 			bgfx::submit(bgfx::ViewId(m_nView), hProgram, 0, cast ? BGFX_DISCARD_STATE : BGFX_DISCARD_ALL);
 			if(cast)
@@ -4481,7 +4587,7 @@ namespace
 			c.frame = TWorldFrame{};
 		}
 
-		void UpdatePerf( int64_t nSubmit)
+		void UpdatePerf( int64_t nSubmit, uint32_t submitted)
 		{
 			TPERFSHOW& v = m_vPERFSHOW;
 			int64_t nNow = bx::getHPCounter();
@@ -4514,7 +4620,7 @@ namespace
 					const int foreground = -1;
 #endif
 					fprintf(m_pFrameCSV, ",%d,%u,%u,%u,%u,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f"
-						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f,%u,%u,%u,%u,%u,%u,%u,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%u,%u,%u,%d,%u,%u,%.0f\n",
+						",%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%.0f,%u,%u,%u,%.0f,%u,%u,%u,%u,%u,%u,%u,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%u,%u,%u,%u,%d,%u,%u,%.0f",
 						m_stallCompare, upload.bufferCopies, upload.pooledBuffers, upload.textureCreates,
 						frame.terrainBlocks, frame.game * cpu, frame.ui * cpu, frame.upload * cpu,
 						frame.terrainCheck * cpu, frame.terrainSelection * cpu, frame.terrainIndices * cpu,
@@ -4528,6 +4634,43 @@ namespace
 						upload.flipWait * hp, upload.reuseWait * hp, upload.fenceWaits, upload.fenceDeferred,
 						upload.gpuFrame, upload.gpuUs, upload.submissions,
 						foreground, m_pacePeriod, m_paceLimit, m_paceSleep * hp);
+					if(TAaBenchmark::Requested())
+					{
+						auto& b = AaBenchmark();
+						const auto& o = GraphicsOptions();
+						const bool wide = b.run <= 6;
+						const bool valid = b.running && frame.inWorld && foreground == 1 &&
+							m_fx.w == (wide ? 3440 : 1920) && m_fx.h == (wide ? 1440 : 1080) &&
+							o.profile == TGraphicsOptions::Ultra && o.exposure == 100 && m_paceLimit == 144 &&
+							b.actual == b.Resolve(0);
+						fprintf(m_pFrameCSV,",%u,%u,%u,%d,%u,%u,%u,%u,%u,%u,%.3f,%.3f,%u,%u,%.3f,%d",
+							submitted,b.run,b.attempt,b.us,b.actual,unsigned(m_fx.w),unsigned(m_fx.h),
+							o.profile,o.exposure,b.map,b.x,b.z,b.yaw,b.pitch,b.zoom,int(valid));
+						fputc('\n',m_pFrameCSV);
+						if(valid && b.us >= TAaBenchmark::duration) fflush(m_pFrameCSV);
+						b.End(valid);
+					}
+					else if(TResizeCheck::Requested())
+					{
+						auto& test = ResizeCheck();
+						const auto* stats = bgfx::getStats();
+						const bool valid = frame.inWorld && foreground == 1 && frame.playerDraws &&
+							!m_nSkipped && !g_vPERF.m_nTexFailed && test.layout && !test.done &&
+							stats->width == test.Width() && stats->height == test.Height() &&
+							m_fx.w == test.Width() && m_fx.h == test.Height() && m_fx.data[79] == test.AA();
+						fprintf(m_pFrameCSV,",%u,%u,%.0f,%u,%u,%d,%d\n",submitted,test.step,
+							m_fx.data[79],stats->width,stats->height,int(test.layout),int(valid));
+						if(test.Sample(GetTickCount(),frame.inWorld && foreground == 1,valid))
+						{
+							fflush(m_pFrameCSV);
+							char line[160];
+							sprintf_s(line,"ResizeCheck step=%u frame=%u %ux%u aa=%u frames=%u %s\n",
+								test.step,submitted,test.Width(),test.Height(),test.AA(),test.frames,
+								test.failed ? "FAIL" : test.done ? "PASS" : "ready");
+							CTCallbackBGFX::Log(line);
+						}
+					}
+					else fputc('\n',m_pFrameCSV);
 				}
 
 				if(!TPerfLaps().m_bEnabled)

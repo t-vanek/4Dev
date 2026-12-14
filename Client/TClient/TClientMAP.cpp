@@ -222,6 +222,7 @@ void CTClientMAP::ReleaseMAP()
 	m_vDRAWBSP.clear();
 	m_vTPATH.clear();
 	m_vTDRAW.clear();
+	m_vShadowCandidates.clear();
 
 	m_mapTCOLLOBJ.clear();
 	m_mapTWATER.clear();
@@ -3431,6 +3432,7 @@ void CTClientMAP::ResetVisibleOBJ( CD3DDevice *pDevice,
 	m_vTDRAWGATE.clear();
 	m_vTCOLLNPC.clear();
 	m_vDRAWBSP.clear();
+	m_vShadowCandidates.clear();
 
 	for(auto i=0; i<TDRAWCELL_COUNT; i++)
 		if(m_vLOCK[i])
@@ -3565,7 +3567,17 @@ void CTClientMAP::ResetVisibleOBJ( CD3DDevice *pDevice,
 					m_vDRAWOBJ[nIndex].push_back(pTOBJ);
 				}
 				else if( pTOBJ->m_bType != OT_COLLISION && pTOBJ->m_bType != OT_PATHWALL )
+				{
+					// Only the camera test failed. Keep the existing map, detail,
+					// distance and object visibility rules for every other case.
+					if(pTOBJ->m_bType == OT_NONE && !pTOBJ->m_bDynamicOBJ &&
+						!pTOBJ->m_dwHouseID && !pTOBJ->m_bHouseMesh && !m_dwHouseID &&
+						!pTOBJ->m_bHide && !pTOBJ->m_bGARBAGE && pTOBJ->m_bAlpha == ALPHA_MAX &&
+						pTOBJ->m_bZWrite && !pTOBJ->m_OBJ.m_mapDRAW.empty() && pTOBJ->m_mapEQUIP.empty() &&
+						WorldEffects() && GraphicsOptions().Quality().shadows)
+						m_vShadowCandidates.push_back(pTOBJ);
 					pTOBJ->CalcRender(pDevice);
+				}
 			}
 		}
 	}

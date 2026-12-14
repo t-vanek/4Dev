@@ -138,6 +138,7 @@ public:
 	BOOL InitDevices( CTWindow *pWnd);
 	BOOL ResetHost();
 	BOOL Reset();
+	BOOL ResizeOutput(UINT width, UINT height);
 
 	void BeginGLOWScene();
 	void EndGLOWScene(

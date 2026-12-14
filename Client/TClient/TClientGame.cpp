@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "TWorldFrame.h"
+#include "TAaBenchmark.h"
+#include "TResizeCheck.h"
 #include "TWorldEffects.h"
 #include "Resource.h"
 #include "TClientWnd.h"
@@ -93,7 +95,17 @@
 #include "TQuestNewDlg.h"
 #include "ArenaRanking.h"
 
-#pragma comment(lib, "wbemuuid.lib") 
+static void SetPlantRange(TWorldEffects* fx, CTClientObjBase* obj)
+{
+	fx->plantHeight = 0;
+	if(!obj->m_bDynamicOBJ && obj->m_bType == OT_NONE && !obj->m_bHouseMesh && !obj->m_dwHouseID &&
+		obj->m_bCollisionType == TCOLLISION_NONE && obj->m_fSizeY > 0.05f && obj->m_fSizeY < 12.0f)
+	{
+		fx->rootY = obj->GetPosition().y;
+		fx->plantHeight = obj->m_fSizeY;
+	}
+}
+
 
 //NEW
 //NEW
@@ -1463,6 +1475,22 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 		dwTickCount);
 	TPERF_LAP("sfx calc");
 
+	if(WorldCapture().recording && TResizeCheck::Requested())
+	{
+		auto& test = ResizeCheck();
+		const auto& corner = CTClientUIBase::m_vBasis[TBASISPOINT_RIGHT_BOTTOM];
+		test.layout = corner.x == test.Width() && corner.y == test.Height() &&
+			m_pCamera->m_fWidth == test.Width() && m_pCamera->m_fHeight == test.Height() &&
+			m_pTextCAM->m_fWidth == test.Width() && m_pTextCAM->m_fHeight == test.Height();
+		if(test.advance)
+			ChangeResolution(test.Width(1), test.Height(1));
+	}
+	if(WorldCapture().recording && TAaBenchmark::Requested())
+	{
+		auto& test = AaBenchmark();
+		test.Begin(m_vMAP.m_wMapID,m_pCtrlHost->GetPositionX(),m_pCtrlHost->GetPositionZ(),
+			m_wCamDIR,m_pCamera->m_wCamPITCH,m_pCamera->m_fCamDIST);
+	}
 	fWaterHeight = CalcCamera(dwTickCount);
 	TPERF_LAP("camera");
 	ResetVisibleOBJ(dwTickCount);
@@ -1568,6 +1596,23 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 	if( bIsEXTVisible)
 		m_vMAP.Render(m_pDevice);
 	TPERF_LAP("terrain");
+	if(fx && fx->offscreenShadows && fx->exterior && m_bDrawOBJ && !m_vMAP.m_vShadowCandidates.empty())
+	{
+		// The map collects only camera rejects. Never append them to the
+		// gameplay or colour lists, and never update sounds or effects twice.
+		CTachyonMesh::BeginGlobalDraw(m_pDevice->m_pDevice);
+		fx->shadowOnly = true;
+		for(auto* obj : m_vMAP.m_vShadowCandidates)
+		{
+			const auto pos = obj->GetPosition();
+			if(obj->m_bVisible || !fx->nearShadow.Reaches(pos.x,pos.y,pos.z,obj->m_fSight+0.16f))
+				continue;
+			SetPlantRange(fx,obj);
+			obj->CTachyonObject::Render(m_pDevice,m_pCamera);
+		}
+		CTachyonMesh::EndGlobalDraw(m_pDevice->m_pDevice);
+		fx->EndShadowOnly();
+	}
 	auto& capture = WorldCapture();
 	const LONGLONG objectStart = capture.recording ? TPerfNow() : 0;
 
@@ -1639,7 +1684,11 @@ HRESULT CTClientGame::Render( DWORD dwTickCount)
 		m_pCamera,
 		CTClientObjBase::GetCullDIST() / 2.0f);
 	TPERF_LAP("sfx render");
-	if(fx) fx->FinishWorldFX();
+	if(fx)
+	{
+		fx->FinishWorldFX();
+		if(fx->captureActorFrame) m_pMainWnd->CaptureIMG();
+	}
 
 	m_pDevice->m_pDevice->SetRenderState( D3DRS_FOGENABLE, FALSE);
 
@@ -2693,7 +2742,7 @@ void CTClientGame::RenderTOBJ( LPLISTTOBJBASE pLIST,
 	const bool modern = activeFX && activeFX->casters;
 	if(modern) m_pDevice->m_pDevice->SetRenderState(D3DRS_TEXTUREFACTOR, 0x50000000);
 	for( itTOBJ = pLIST->begin(); itTOBJ != pLIST->end(); itTOBJ++)
-		if((*itTOBJ)->GetDrawShadow())
+		if((!modern || activeFX->contactShadows) && (*itTOBJ)->GetDrawShadow())
 			RenderTSQUARE( (*itTOBJ), &vUV, NULL, modern ? TOBJSHADOW_SCALE * 0.72f : TOBJSHADOW_SCALE);
 	if(modern) m_pDevice->m_pDevice->SetRenderState(D3DRS_TEXTUREFACTOR, 0xC0000000);
 
@@ -2841,14 +2890,7 @@ void CTClientGame::RenderTOBJ( CTClientObjBase *pTOBJ,
 		// Supply a height range for non-interactive props. Only reviewed
 		// foliage materials within the object can actually move.
 		auto* vegetation = WorldEffects();
-		if(vegetation && vegetation->casters && !pTOBJ->m_bDynamicOBJ &&
-			pTOBJ->m_bType == OT_NONE && !pTOBJ->m_bHouseMesh && !pTOBJ->m_dwHouseID &&
-			pTOBJ->m_bCollisionType == TCOLLISION_NONE && pTOBJ->m_fSizeY > 0.05f &&
-			pTOBJ->m_fSizeY < 12.0f)
-		{
-			vegetation->rootY = pTOBJ->GetPosition().y;
-			vegetation->plantHeight = pTOBJ->m_fSizeY;
-		}
+		if(vegetation && vegetation->casters) SetPlantRange(vegetation,pTOBJ);
 		// Inherit actor lighting through recursive equipment draws, including rigid parts.
 		const bool previousActor = vegetation && vegetation->actorPass;
 		if(vegetation)
@@ -4557,6 +4599,8 @@ FLOAT CTClientGame::CalcCamera( DWORD dwTick)
 
 	FLOAT fPitch = -FLOAT(m_pCamera->m_wCamPITCH) * D3DX_PI / 900.0f;
 	FLOAT fYaw = FLOAT(m_wCamDIR) * D3DX_PI / 900.0f;
+	if(WorldCapture().recording && TAaBenchmark::Requested())
+		fYaw += AaBenchmark().turn * 2.0f * D3DX_PI;
 
 	m_pCamera->Rotate( fYaw, 0.0f, 0.0f, TRUE);
 	m_pCamera->Rotate( 0.0f, fPitch, 0.0f, FALSE);
@@ -27001,12 +27045,38 @@ void CTClientGame::ChangeResolution(
 	INT nScreenX,
 	INT nScreenY )
 {
+	if(nScreenX < TBASE_SCREEN_X || nScreenY < TBASE_SCREEN_Y)
+		return;
+	// MainProc drains commands after the current frame. Keep the camera, UI
+	// and output at the old size until then, even for an in-render request.
+	if(!m_pendingResolution.cx)
+		m_pCommandHandler->m_vCOMMAND.push_back(GM_TOGGLE_SCREEN_MODE);
+	m_pendingResolution = CSize(nScreenX, nScreenY);
+}
 
-	m_pMainWnd->m_Device.m_option.m_dwScreenX = nScreenX;
-	m_pMainWnd->m_Device.m_option.m_dwScreenY = nScreenY;
+void CTClientGame::ApplyPendingResolution()
+{
+	const int nScreenX = m_pendingResolution.cx;
+	const int nScreenY = m_pendingResolution.cy;
+	m_pendingResolution = CSize(0, 0);
+	if(TResizeCheck::Requested() && ResizeCheck().advance)
+	{
+		auto& test = ResizeCheck();
+		test.advance = false;
+		test.frames = 0;
+		++test.step;
+	}
+	if(!nScreenX || !m_pMainWnd->m_Device.ResizeOutput(nScreenX, nScreenY))
+		return;
+
+	for(int i=0; i<TLIGHT_COUNT; ++i)
+	{
+		m_vLIGHT[i].SetLight(&m_vLIGHT[i].m_Light);
+		m_vLIGHT[i].EnableLight();
+	}
+	m_pMainWnd->InitCommonConst();
 	CD3DImage::m_dwScreenX = nScreenX;
 	CD3DImage::m_dwScreenY = nScreenY;
-	m_pCommandHandler->m_vCOMMAND.push_back(GM_TOGGLE_SCREEN_MODE);
 
 	CTClientUIBase::ResetBasis( 
 		nScreenX,
@@ -27019,7 +27089,17 @@ void CTClientGame::ChangeResolution(
 	CTChatList::SetDragZone( CRect( CPoint(0,0), CTClientUIBase::m_vBasis[TBASISPOINT_RIGHT_BOTTOM]) );
 
 	m_pMainWnd->m_TNet.ResetPosition();
-	m_pMainWnd->InitCamera();
+	// Only the projections depend on the resolution. InitCamera would also
+	// reset the player's yaw, pitch, follow mode and zoom.
+	m_pCamera->m_fWidth = m_pTextCAM->m_fWidth = FLOAT(nScreenX);
+	m_pCamera->m_fHeight = m_pTextCAM->m_fHeight = FLOAT(nScreenY);
+	m_pCamera->m_fAspect = m_pTextCAM->m_fAspect = FLOAT(nScreenX) / nScreenY;
+	m_pCamera->ResetFOV(m_pCamera->m_fFOV);
+	D3DXMatrixOrthoLH(&m_pTextCAM->m_matProjection, FLOAT(nScreenX), FLOAT(nScreenY),
+		m_pTextCAM->m_fNearPlane, m_pTextCAM->m_fFarPlane);
+	m_pTextCAM->m_vPROJ = CTMath::Inverse(&m_pTextCAM->m_matProjection);
+	m_pCamera->m_vPROJ = m_pCamera->m_matView * m_pCamera->m_matProjection * m_pTextCAM->m_vPROJ;
+	m_pCamera->Activate(TRUE);
 
 	CString strFMT;
 	strFMT = CTChart::Format( TSTR_FMT_RESOLUTION,

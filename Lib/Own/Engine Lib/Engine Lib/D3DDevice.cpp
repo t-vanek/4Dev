@@ -438,6 +438,37 @@ BOOL CD3DDevice::InitDevices( CTWindow *pWnd)
 	return TRUE;
 }
 
+// A window resize keeps the bgfx device and all size-independent world
+// resources alive. Keep the old surfaces until the backend accepts the size.
+BOOL CD3DDevice::ResizeOutput(UINT width, UINT height)
+{
+	if(!m_pDevice || !width || !height ||
+		(width == m_vPRESENT.BackBufferWidth && height == m_vPRESENT.BackBufferHeight))
+		return FALSE;
+
+	auto next = m_vPRESENT;
+	next.BackBufferWidth = width;
+	next.BackBufferHeight = height;
+	next.Windowed = m_option.m_bWindowedMode;
+	next.PresentationInterval = m_option.m_dwPresentationInterval;
+	if(FAILED(m_pDevice->Reset(&next)))
+		return FALSE;
+
+	ReleaseBACK();
+	m_vPRESENT = next;
+	m_option.m_dwScreenX = width;
+	m_option.m_dwScreenY = height;
+	D3DDISPLAYMODE mode = {};
+	mode.Width = width;
+	mode.Height = height;
+	mode.Format = next.BackBufferFormat;
+	InitBACK(&mode);
+	InitAnisoCaps();
+	ApplyGammaRamp();
+	CTachyonMesh::m_bCurSWVP = 0xFF;
+	return TRUE;
+}
+
 BOOL CD3DDevice::Reset()
 {
 	D3DDISPLAYMODE d3ddm;

@@ -131,7 +131,7 @@ namespace
 		{185, "Kvalita vody", "N\355zk\341 pou\236\355v\341 p\371vodn\355 vodu.", "Vy\232\232\355 p\370id\341 odrazy a lom."},
 		{215, "V\355tr v list\355", "M\354n\355 s\355lu pohybu list\355", "a tr\341vy ve v\354tru."},
 		{243, "St\355n postav", "St\355n pod postavou mimo CSM.", "Z\341vis\355 i na \372rovni detail\371."},
-		{243, "Vyhlazov\341n\355", "FXAA vyhlad\355 hrany", "objekt\371 a postav."},
+		{243, "Vyhlazov\341n\355", "Vyhlazen\355 hran", "objekt\371 a postav."},
 		{272, "Z\341\370e", "Nastav\355 z\341\370i kolem sv\354tel.", "Na nule se efekt vypne."},
 		{301, "Expozice", "Uprav\355 jas sc\351ny.", "Nab\355dky z\371stanou stejn\351."},
 		{330, "V\375choz\355 volby", "Obnov\355 grafiku a limit FPS.", "Vlastn\355 profil z\371stane ulo\236en."}
@@ -167,7 +167,7 @@ namespace
 		save("AOQuality", a.occlusion, b.occlusion);
 		save("WaterQuality", a.water, b.water);
 		save("WindLevel", a.wind, b.wind);
-		save("FXAA", a.fxaa, b.fxaa);
+		save("FXAA", a.aa, b.aa);
 		save("Glow", a.bloom, b.bloom);
 		save("Profile", before.profile, now.profile);
 	}
@@ -374,7 +374,7 @@ namespace
 			buttons[Occlusion]->m_strText = levels[q.occlusion];
 			buttons[Water]->m_strText = levels[q.water+1];
 			buttons[Wind]->m_strText = winds[q.wind];
-			buttons[AA]->m_strText = q.fxaa ? "FXAA zap." : "FXAA vyp.";
+			buttons[AA]->m_strText = q.aa == 2 ? "SMAA 1x" : q.aa ? "FXAA" : "AA vyp.";
 			labels[Bloom]->m_strText.Format("Z\341\370e  %u %%",q.bloom);
 			labels[Exposure]->m_strText.Format("Expozice %u%%",o.exposure);
 			sliders[0]->SetScrollPos(30,q.bloom/5);
@@ -488,7 +488,7 @@ namespace
 				case Occlusion: q.occlusion = advance(q.occlusion,4,next); break;
 				case Water: q.water = advance(q.water,3,next); break;
 				case Wind: q.wind = advance(q.wind,4,next); break;
-				case AA: q.fxaa = !q.fxaa; break;
+				case AA: q.aa = advance(q.aa,3,next); break;
 				}
 			}
 			saveChanges(before);
@@ -737,10 +737,10 @@ void CTSettingFrame::LoadGraphicsOptions()
 	q.water = bounded("WaterQuality", bounded("Water",1,1) ? 2 : 0,2);
 	const unsigned wind = bounded("WindPercent",100,150);
 	q.wind = bounded("WindLevel", !bounded("Wind",1,1) ? 0 : wind < 100 ? 1 : wind > 100 ? 3 : 2,3);
-	q.fxaa = bounded("FXAA",1,1);
+	q.aa = bounded("FXAA",1,2); // Retain the 4.8-4.10 off / FXAA values.
 	q.bloom = bounded("Glow", bounded("Bloom",1,1) ? bounded("BloomPercent",100,150) : 0,150);
 	const bool original = q.shadows == 3 && q.distance == 76 && q.occlusion == 3 &&
-		q.water == 2 && q.wind == 2 && q.fxaa && q.bloom == 100;
+		q.water == 2 && q.wind == 2 && q.aa == 1 && q.bloom == 100;
 	o.profile = bounded("Profile", original ? Options::Ultra : Options::Custom, Options::Custom);
 }
 

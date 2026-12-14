@@ -1092,18 +1092,6 @@ namespace bgfx { namespace d3d12
 								}
 							}
 
-							{
-								ID3D12DeviceRemovedExtendedDataSettings* dred;
-								hr = D3D12GetDebugInterface(IID_ID3D12DeviceRemovedExtendedDataSettings, (void**)&dred);
-
-								if (SUCCEEDED(hr) )
-								{
-									dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
-									dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
-
-									DX_RELEASE(dred, 0);
-								}
-							}
 #endif // BX_PLATFORM_WINDOWS
 						}
 
@@ -1111,6 +1099,23 @@ namespace bgfx { namespace d3d12
 					}
 				}
 
+#if BX_PLATFORM_WINDOWS
+				// DRED must be configured before device creation. Allow diagnostics
+				// in Release without enabling GPU-based validation for the game.
+				char dredFlag[2] = {};
+				if (_init.debug || (1 == GetEnvironmentVariableA("TCLIENT_DRED", dredFlag, sizeof(dredFlag)) && '1' == dredFlag[0]))
+				{
+					ID3D12DeviceRemovedExtendedDataSettings* dred = NULL;
+					hr = D3D12GetDebugInterface(IID_ID3D12DeviceRemovedExtendedDataSettings, (void**)&dred);
+					_BGFX_TRACE("D3D12 DRED settings hr=0x%08x", uint32_t(hr));
+					if (SUCCEEDED(hr))
+					{
+						dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+						dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+						DX_RELEASE(dred, 0);
+					}
+				}
+#endif
 				D3D_FEATURE_LEVEL featureLevel[] =
 				{
 					D3D_FEATURE_LEVEL_12_2,
@@ -1584,7 +1589,7 @@ namespace bgfx { namespace d3d12
 					) );
 
 				D3D12_DESCRIPTOR_HEAP_DESC textureSrvDescHeap;
-				textureSrvDescHeap.NumDescriptors = BGFX_CONFIG_MAX_TEXTURES;
+				textureSrvDescHeap.NumDescriptors = BGFX_CONFIG_MAX_TEXTURES + kNullSrvCount;
 				textureSrvDescHeap.Type     = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
 				textureSrvDescHeap.Flags    = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 				textureSrvDescHeap.NodeMask = 1;
@@ -1592,6 +1597,19 @@ namespace bgfx { namespace d3d12
 					, IID_ID3D12DescriptorHeap
 					, (void**)&m_textureSrvHeap
 					) );
+
+				// Template for unused Texture2D slots. Copy from a CPU-only heap.
+				const UINT stride = m_device->GetDescriptorHandleIncrementSize(textureSrvDescHeap.Type);
+				m_nullSrv = getCPUHandleHeapStart(m_textureSrvHeap);
+				m_nullSrv.ptr += BGFX_CONFIG_MAX_TEXTURES * stride;
+				D3D12_SHADER_RESOURCE_VIEW_DESC nullView = {};
+				nullView.Format                  = DXGI_FORMAT_R8G8B8A8_UNORM;
+				nullView.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
+				nullView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+				nullView.Texture2D.MipLevels     = 1;
+				D3D12_CPU_DESCRIPTOR_HANDLE dst = m_nullSrv;
+				for (uint32_t ii = 0; ii < kNullSrvCount; ++ii, dst.ptr += stride)
+					m_device->CreateShaderResourceView(NULL, &nullView, dst);
 
 				for (uint32_t ii = 0; ii < BX_COUNTOF(m_scratchBuffer); ++ii)
 				{
@@ -3194,6 +3212,9 @@ namespace bgfx { namespace d3d12
 
 		bool updateResolution(const SwapChain& _swapChain, uint32_t _reset)
 		{
+#if BX_PLATFORM_WINDOWS
+			const uint32_t previousReset = m_reset;
+#endif
 			if (!!(_reset & BGFX_RESET_MAXANISOTROPY) )
 			{
 				m_maxAnisotropy = D3D12_REQ_MAXANISOTROPY;
@@ -3229,6 +3250,13 @@ namespace bgfx { namespace d3d12
 					&& (m_mainSwapChain.flags&BGFX_SWAP_CHAIN_MSAA_MASK) == (_swapChain.flags&BGFX_SWAP_CHAIN_MSAA_MASK)
 					;
 
+#if BX_PLATFORM_WINDOWS
+				const SwapChain previous = m_mainSwapChain;
+				const DxgiSwapChainDesc previousDesc = m_scd;
+				_BGFX_TRACE("D3D12 resize %ux%u -> %ux%u fence=%" PRIu64 " completed=%" PRIu64,
+					previous.width, previous.height, _swapChain.width, _swapChain.height,
+					m_cmd.m_currentFence, m_cmd.m_completedFence);
+#endif
 				m_mainSwapChain = _swapChain;
 				m_reset = flags;
 
@@ -3250,7 +3278,27 @@ namespace bgfx { namespace d3d12
 						static_assert(BGFX_CONFIG_MAX_BACK_BUFFERS == BX_COUNTOF(nodeMask) );
 						IUnknown* presentQueue[] ={ m_cmd.m_commandQueue, m_cmd.m_commandQueue, m_cmd.m_commandQueue, m_cmd.m_commandQueue };
 						static_assert(BGFX_CONFIG_MAX_BACK_BUFFERS == BX_COUNTOF(presentQueue) );
-						DX_CHECK(m_dxgi.resizeBuffers(mainFrameBuffer().m_swapChain, m_scd, nodeMask, presentQueue) );
+						_BGFX_TRACE("D3D12 ResizeBuffers1 begin completed=%" PRIu64, m_cmd.m_completedFence);
+						const HRESULT hr = m_dxgi.resizeBuffers(mainFrameBuffer().m_swapChain, m_scd, nodeMask, presentQueue);
+						_BGFX_TRACE("D3D12 ResizeBuffers1 hr=0x%08x", uint32_t(hr));
+						tclientResizeResult() = hr;
+						if (FAILED(hr))
+						{
+							// A temporary refusal by DXGI does not by itself mean
+							// the device was removed. Check the device before rollback.
+							if (FAILED(m_device->GetDeviceRemovedReason()))
+							{
+								handleDeviceLost(DXGI_ERROR_DEVICE_REMOVED);
+								return true;
+							}
+							// ResizeBuffers kept the previous buffers. Reopen their views
+							// using their actual size, never the rejected descriptor.
+							m_mainSwapChain = previous;
+							m_scd = previousDesc;
+							m_reset = previousReset;
+							m_textVideoMem.resize(false, previous.width, previous.height);
+							m_textVideoMem.clear();
+						}
 #elif BX_PLATFORM_WINRT
 						DX_CHECK(m_dxgi.resizeBuffers(mainFrameBuffer().m_swapChain, m_scd) );
 						m_backBufferColorIdx = m_scd.bufferCount-1;
@@ -4484,6 +4532,8 @@ namespace bgfx { namespace d3d12
 		ID3D12DescriptorHeap* m_rtvDescriptorHeap;
 		ID3D12DescriptorHeap* m_dsvDescriptorHeap;
 		ID3D12DescriptorHeap* m_textureSrvHeap;
+		static constexpr uint32_t kNullSrvCount = 256;
+		D3D12_CPU_DESCRIPTOR_HANDLE m_nullSrv;
 		D3D12_CPU_DESCRIPTOR_HANDLE m_rtvHandle;
 		D3D12_CPU_DESCRIPTOR_HANDLE m_dsvHandle;
 		D3D12_CPU_DESCRIPTOR_HANDLE* m_currentColor;
@@ -4650,19 +4700,8 @@ namespace bgfx { namespace d3d12
 		m_cpuHandleStart = getCPUHandleHeapStart(m_heap);
 		m_gpuHandleStart = getGPUHandleHeapStart(m_heap);
 
-		D3D12_SHADER_RESOURCE_VIEW_DESC srvd = {};
-		srvd.Format                  = DXGI_FORMAT_R8G8B8A8_UNORM;
-		srvd.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
-		srvd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-		srvd.Texture2D.MipLevels     = 1;
-
-		D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = m_cpuHandleStart;
-		cpuHandle.ptr += uint64_t(_num) * m_incrementSize;
-		for (uint32_t ii = 0; ii < guard; ++ii)
-		{
-			device->CreateShaderResourceView(NULL, &srvd, cpuHandle);
-			cpuHandle.ptr += m_incrementSize;
-		}
+		// reset() initializes the entire new heap, including its overflow guard.
+		m_pos = _num + guard;
 	}
 
 	void ScratchBufferD3D12::destroy()
@@ -4690,6 +4729,18 @@ namespace bgfx { namespace d3d12
 			}
 		}
 
+		// The fence for this heap has completed. allocEmpty advances without
+		// writing, so erase the previously used range before reusing its slots.
+		// Otherwise a skipped slot may still point at a retired scene texture.
+		D3D12_CPU_DESCRIPTOR_HANDLE dst = m_cpuHandleStart;
+		uint32_t remaining = bx::min<uint32_t>(m_pos, m_size + BGFX_CONFIG_MAX_TEXTURE_SAMPLERS);
+		while (remaining)
+		{
+			const uint32_t count = bx::min(remaining, RendererContextD3D12::kNullSrvCount);
+			s_renderD3D12->m_device->CopyDescriptorsSimple(count, dst, s_renderD3D12->m_nullSrv, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+			dst.ptr += count * m_incrementSize;
+			remaining -= count;
+		}
 		m_overflow  = false;
 		m_high      = 0;
 		m_pos       = 0;
@@ -8124,10 +8175,14 @@ namespace bgfx { namespace d3d12
 		{
 			const D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = s_renderD3D12->getRtv(fbh, uint8_t(ii) );
 
-			DX_CHECK(m_swapChain->GetBuffer(ii
-				, IID_ID3D12Resource
-				, (void**)&m_backBufferColor[ii]
-				) );
+			const HRESULT hr = m_swapChain->GetBuffer(ii, IID_ID3D12Resource, (void**)&m_backBufferColor[ii]);
+			_BGFX_TRACE("D3D12 GetBuffer[%u] %ux%u hr=0x%08x", ii, scd.width, scd.height, uint32_t(hr));
+			if (FAILED(hr))
+			{
+				if (!s_renderD3D12->handleDeviceLost(hr))
+					BGFX_FATAL(false, Fatal::UnableToInitialize, "Cannot acquire swap chain buffer %u (0x%08x).", ii, uint32_t(hr));
+				return;
+			}
 
 			D3D12_RENDER_TARGET_VIEW_DESC rtvDesc;
 			rtvDesc.Format = getBackBufferFormat(m_desc);
@@ -10337,9 +10392,8 @@ namespace bgfx { namespace d3d12
 						currentBindIdx = bindIdx;
 
 						Bind* bindCached = kBindStateValid == bindState[bindIdx] ? &bindCache[bindIdx] : NULL;
-						if (kBindStateNotBuilt == bindState[bindIdx])
+						if (kBindStateValid != bindState[bindIdx])
 						{
-							uint32_t numSet = 0;
 							D3D12_GPU_DESCRIPTOR_HANDLE srvHandle[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS] = {};
 							uint32_t samplerFlags[BGFX_CONFIG_MAX_TEXTURE_SAMPLERS] = {};
 							{
@@ -10368,7 +10422,6 @@ namespace bgfx { namespace d3d12
 													samplerFlags[stage] = uint32_t(texture.m_flags);
 												}
 
-												++numSet;
 											}
 											break;
 
@@ -10391,7 +10444,6 @@ namespace bgfx { namespace d3d12
 													);
 												samplerFlags[stage] = resolvedFlags & (BGFX_SAMPLER_BITS_MASK | BGFX_SAMPLER_BORDER_COLOR_MASK | BGFX_SAMPLER_COMPARE_MASK);
 
-												++numSet;
 											}
 											break;
 
@@ -10416,7 +10468,6 @@ namespace bgfx { namespace d3d12
 													scratchBuffer.allocSrv(srvHandle[stage], buffer, 0 != (currentRawSrvMask & (UINT32_C(1) << stage) ), bind.m_offset, bind.m_size);
 												}
 
-												++numSet;
 											}
 											break;
 										}
@@ -10429,22 +10480,16 @@ namespace bgfx { namespace d3d12
 								}
 							}
 
-							if (0 != numSet)
-							{
-								Bind& bind = bindCache[bindIdx];
-								bind.m_srvHandle       = srvHandle[0];
-								bind.m_samplerStateIdx = getSamplerState(samplerFlags, BGFX_CONFIG_MAX_TEXTURE_SAMPLERS, _render->m_colorPalette);
-								bind.m_rawSrvMask      = currentRawSrvMask;
-								bind.m_rawUavMask      = currentRawUavMask;
-								bind.m_texDimHash      = currentTexDimHash;
-								bindState[bindIdx] = kBindStateValid;
-								++bindCacheCount;
-								bindCached = &bind;
-							}
-							else
-							{
-								bindState[bindIdx] = kBindStateEmpty;
-							}
+							// Even a fully unbound draw must replace the previous root table.
+							Bind& bind = bindCache[bindIdx];
+							bind.m_srvHandle       = srvHandle[0];
+							bind.m_samplerStateIdx = getSamplerState(samplerFlags, BGFX_CONFIG_MAX_TEXTURE_SAMPLERS, _render->m_colorPalette);
+							bind.m_rawSrvMask      = currentRawSrvMask;
+							bind.m_rawUavMask      = currentRawUavMask;
+							bind.m_texDimHash      = currentTexDimHash;
+							bindState[bindIdx] = kBindStateValid;
+							++bindCacheCount;
+							bindCached = &bind;
 						}
 
 						if (NULL != bindCached)

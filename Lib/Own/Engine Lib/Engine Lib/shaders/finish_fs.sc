@@ -4,6 +4,16 @@ $input v_texcoord0
 SAMPLER2D(s_tex0, 0);
 SAMPLER2D(s_tex1, 1);
 
+#if defined(SMAA_BLEND)
+#include "smaa.sh"
+SAMPLER2D(s_tex2, 2);
+vec3 antialias(vec2 uv)
+{
+	vec4 offset;
+	SMAANeighborhoodBlendingVS(uv,offset);
+	return SMAANeighborhoodBlendingPS(uv,offset,s_tex0,s_tex2).rgb;
+}
+#else
 float luma(vec3 c)
 {
 	return dot(c,vec3(0.299,0.587,0.114));
@@ -33,6 +43,7 @@ vec3 antialias(vec2 uv)
 	vec3 filtered = luma(b)<lo || luma(b)>hi ? a : b;
 	return mix(c,filtered,min(1.0,0.78*edge*u_scene[19].w));
 }
+#endif
 void main()
 {
 	vec2 uv = v_texcoord0.xy;

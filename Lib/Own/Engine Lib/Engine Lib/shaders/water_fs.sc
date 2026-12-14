@@ -1,6 +1,7 @@
 $input v_color0, v_color1, v_texcoord0, v_texcoord1, v_fog, v_world
 #include <bgfx_shader.sh>
 #include "world.sh"
+#include "landscape.sh"
 SAMPLER2D(s_waterScene, 4);
 
 vec3 projectRay(vec3 rayPoint)
@@ -47,6 +48,10 @@ void main()
 	vec3 base = mix(vec3(0.08,0.38,0.43), below.rgb, absorb);
 	vec3 ray = reflect(incident, n);
 	vec3 sky = mix(vec3(0.76,0.84,0.88), vec3(0.30,0.56,0.83), clamp(ray.y,0.0,1.0));
+	// Match distant haze where the reflected ray meets the horizon.
+	// Both the snapshot and aerialColor are in display space here.
+	if (u_landscape[1].w > 0.5 && u_landscape[0].w >= 0.0 && incident.y < 0.0)
+		sky = mix(sky, aerialColor(ray,1.0), 1.0 - smoothstep(0.0,0.45,ray.y));
 	vec3 reflected = sky;
 	// Refine the first depth crossing instead of jumping between coarse
 	// taps. Reject large depth gaps and fade to sky at the edge of coverage.

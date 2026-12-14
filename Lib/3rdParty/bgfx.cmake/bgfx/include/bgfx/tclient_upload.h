@@ -5,6 +5,14 @@
 // to the thread calling frame(), never a resource loading worker.
 namespace bgfx
 {
+	// Reset is executed by the next frame on the same thread (single-threaded bgfx).
+	// Unlike upload counters this result survives the end of the submission.
+	inline int32_t& tclientResizeResult()
+	{
+		static thread_local int32_t result = 0;
+		return result;
+	}
+
 	struct TClientUploads
 	{
 		bool enabled = true, smooth = true, trace = false;

@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "TWorldFrame.h"
+#include "TWorldEffects.h"
 
 FLOAT CTachyonHUGEMAP::m_fCullDIST = 192.0f;
 
@@ -658,11 +659,15 @@ void CTachyonHUGEMAP::Render( CD3DDevice *pDevice)
 	pDevice->m_pDevice->SetTexture( 1, m_pGEOTEX);
 	pDevice->m_pDevice->SetIndices(m_pINDEX);
 
+	auto* fx = WorldEffects();
+	if(fx && !fx->casters) fx = nullptr;
+	if(fx) fx->terrain = true;
 	for( int i=0; i<INT(m_vDETAIL.size()); i++)
 	{
 		if(m_vDETAIL[i])
 			m_vDETAIL[i]->m_dwCurTick = 0;
 		LPTTEXTURE pTexture = m_vDETAIL[i] ? m_vDETAIL[i]->GetTexture() : NULL;
+		if(fx) fx->terrainDetail = pTexture != nullptr;
 
 		pDevice->m_pDevice->SetStreamSource( 1, m_vDIFFUSE[m_vDIFFUSEID[i]], 0, sizeof(DWORD));
 		pDevice->m_pDevice->SetRenderState( D3DRS_DEPTHBIAS, *((LPDWORD) &fDepthBias));
@@ -783,6 +788,7 @@ void CTachyonHUGEMAP::Render( CD3DDevice *pDevice)
 		}
 	}
 
+	if(fx) fx->terrain = fx->terrainDetail = false;
 	if( m_bDrawShadow && m_pSHADOWTEX )
 	{
 		pDevice->m_pDevice->SetTextureStageState( 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);

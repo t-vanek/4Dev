@@ -291,6 +291,239 @@ For visual QA compare matching routes and camera angles with each profile.
 Check moving shadows near the split, water at screen edges, stationary roots,
 rigid props, sharp text and resize. Compare P99 and long frames as well as mean FPS.
 
+### GRAFIKA 4.9 — terrain and water checks
+
+The modern DX12 path now scales the sun highlight on terrain to 25%,
+uses a +0.25 mip bias on repeating detail textures that have mipmaps,
+and tints the fallback reflection near the horizon using the map fog.
+These are initial tuning values. Original textures and presets stay intact.
+
+Run `Client\Merit-grafiku-4.9.cmd full` with DirectX 12 selected.
+The optional argument controls only that process. The default is `full`.
+
+| Argument | Difference from the baseline |
+|---|---|
+| `baseline` | Previous modern lighting, filtering and water |
+| `nobloom` | Disable bloom extraction and composition |
+| `nosheen` | Suppress the non-actor highlight in the lighting pass |
+| `terrain` | Reduce highlights on terrain only |
+| `filter` | Adjust detail mip bias only |
+| `sky` | Match the outdoor fallback reflection to the horizon |
+| `mask` | Show ground in turquoise for inspection |
+| `full` | Combine terrain, filter and sky |
+
+Use the same profile, camera, route and resolution for each comparison.
+Check the mask around overlapping tiles, characters, fences and foliage.
+Compare the portal path and low camera angles over grass. Turn toward a
+river bank to check reflection edges. Verify indoors and under water.
+For timing, alternate baseline and full runs three times with the game in
+focus. The report separates foreground frames and deduplicates delayed
+GPU samples by ID. The pass log records the selected variant, terrain
+draws, detail draws and detail draws with mipmaps. A zero count for the
+last group means the mip adjustment was inactive in those samples.
+
+After building the client, run the embedded shader regression from the
+repository root in an x64 Visual Studio developer shell with clang-cl on PATH.
+The target is excluded from normal builds. It uses D3D12 WARP offscreen.
+
+```powershell
+cmake --build build/clang-x64 --target WorldShaderTest
+.\build\clang-x64\bin\WorldShaderTest.exe
+.\build\clang-x64\bin\WorldShaderTest.exe --gpu
+```
+
+This tests synthetic surface tags with and without a water snapshot, plus
+the water shader above and below the surface. The actual map draw order,
+texture coverage and frame times still require an in-world run.
+
+### GRAFIKA 4.10 — shadows and characters
+
+Run `Client\Merit-grafiku-4.10.cmd full` in modern DirectX 12. Each run
+writes a new `.runtime\graphics\grafika410-*` series. The optional argument
+affects that process only. Leave `TCLIENT_WORLD_AB` unset for this test.
+
+| Argument | What to compare |
+|---|---|
+| `baseline` | 4.9 camera-only casters and the previous shadow sampling offset |
+| `selection` | Add off-camera static casters to the near split, keeping the previous offset |
+| `full` | Also align sampling to the light projection. This is the default |
+| `nocontact` | Compare full with the projected contact patch disabled |
+| `noactorao` | Compare full with SSAO disabled on actor pixels only |
+
+Keep the ground in frame and rotate past a tree until the trunk leaves
+the view. Compare the same camera path in baseline, selection and full.
+Only loaded outdoor scenery outside the camera draw list can contribute
+extra depth. The light direction and the camera bound the candidate set.
+Inspect `offscreen_draws` and its foliage subset `offscreen_foliage` in
+the pass log. They count submissions, not visible shadow pixels. On Low
+with CSM disabled both should be zero. Ultra still uses two 1536-square
+D32F maps. Check the blend between 16 and 20 world units before considering
+a resolution change.
+
+Compare the character at rest and in motion on sunlit ground, in tree
+shade and indoors. The model supplies its own lighting and receives no
+additional specular term from depth normals. Check the player draw count
+and equipment, including mounted poses. Alternate three warmed 60-second
+foreground runs of baseline and full at the same FPS cap and camera route.
+Repeat the shader test above for the split blend, sampling offset, actor
+sheen and off-camera caster geometry. The test does not require game data.
+
+### GRAFIKA 4.11 — antialiasing and model detail
+
+Modern DX12 offers Off, FXAA and SMAA 1x High in the graphics tab. The
+saved key `FXAA` accepts 0, 1 or 2. Low still disables AA and the other
+presets keep FXAA. Only the world is filtered. Names and HUD follow the
+resolve. The shader and lookup tables in `Lib/3rdParty/smaa` are pinned
+in its README. Regenerate the embedded shaders after editing them. SMAA
+allocates RG8 and RGBA8 targets at world resolution on first use and
+falls back to FXAA if the extra programs or targets are unavailable.
+
+Run `Client\Merit-grafiku-4.11.cmd` with one optional argument. The
+default `profile` follows the live graphics setting. `baseline` forces
+FXAA with the original detail selection. `off`, `fxaa` and `smaa` force
+the indicated AA with visual stabilization enabled. These overrides last
+for one process. Compare baseline with fxaa for model transitions and
+fxaa with smaa for edges. Use the same camera path, profile and FPS cap.
+Inspect stationary roof edges and thin fences, move past leaves, then
+approach and retreat from characters. Repeat at 1920x1080 and 3440x1440.
+
+The `.runtime\graphics\grafika411-*` pass samples record the actual AA,
+stabilization flag and leaf submissions with mip levels available.
+The `-lod.csv` trace records first sightings and changes per instance and
+mesh. File index and mesh position identify the resource. A previous
+level of -1 starts a sequence. Compare raw and shown changes within
+continuous sequences. Off-camera shadow draws are marked separately.
+Adjacent LODs use a 3% band on either side capped at 0.75 world units and
+a quarter of the closest gap. Discontinuous observations, scale changes,
+multi-level jumps and unordered thresholds use the original selection.
+Picking and collision continue to use their existing mesh queries.
+
+Run WorldShaderTest on WARP and the GPU as above. It checks a shallow
+edge against geometric coverage, 1px line brightness, both native
+resolutions, repeated camera crossings and discontinuous detail changes.
+
+#### Repeated FXAA and SMAA performance comparison
+
+Run `Client\Merit-grafiku-4.11.cmd orbit` for 3440×1440 and
+`Client\Merit-grafiku-4.11.cmd orbit1080` for 1920×1080 in separate
+sessions with Modern DX12 on the GPU, Ultra, exposure 100% and the 144 FPS cap. The test
+disables VSync for this process only. The settings menu still displays
+the saved VSync and AA choices. Close all panels and keep the game in
+the foreground. Log in once at a safe outdoor spot. Leave the character,
+camera controls and settings alone until the camera stops after the
+sixth run (about seven minutes per session). The client sets the test
+resolution before creating the device, skipping the resolution write on
+exit. The original run logged DXGI_ERROR_DEVICE_HUNG near a planned
+resolution switch. Keep the two captures separate so neither includes
+the cost of resizing or rebuilding targets.
+
+The test adds a yaw offset to the rendered camera. Each measured minute
+contains three 20-second orbits. Each resolution gets 20 seconds to warm
+both shaders before the first run, then five unmeasured seconds at each
+switch. Six runs alternate FXAA and SMAA with LOD stabilization enabled.
+Losing focus, moving, changing camera settings or changing profile
+restarts the affected run. A different position between runs makes the
+series unsuitable for comparison. Start a fresh series in that case.
+
+Use `python Client/aa_report.py .runtime/graphics/aa411-<id>-<id>` to
+repeat the calculation. Pass both prefixes to compare the two series.
+The per-frame capture records the resolved AA,
+the submitted bgfx frame number and the camera anchor. Match unique
+`gpu_sample_frame` values to `submitted` before selecting the time range
+so delayed GPU samples stay with their original run. Only complete
+foreground intervals from 0 inclusive to 60 seconds exclusive count.
+Compare the median of the three run P99 values for each method and
+resolution. Inspect GPU sample coverage, frame spikes, the effect log
+and run-to-run spread before drawing conclusions. The general capture
+summary also includes warming and interrupted attempts.
+
+### GRAFIKA 4.11.1 — live resolution changes
+
+The resolution menu queues the requested size. After rendering, the client
+applies the last request and only commits the camera, UI and saved size
+after the renderer accepts it. DX12 submits the swap chain reset separately
+with `BGFX_FRAME_FLUSH`. The client uses single-threaded bgfx, so the
+result is available before the next scene. If DXGI refuses a resize while
+the device is still valid, the old buffers and dimensions remain in use.
+An actual device removal still requires restarting the client.
+
+The window resize keeps map resources, the minimap and fixed-size shadow
+maps. It replaces the depth surface together with its texture cache key.
+Screen-sized effects are allocated again on first use.
+Only the projection matrices and camera dimensions change during a
+resolution switch. The player's camera direction and zoom are preserved.
+
+On D3D12 the renderer clears previously used descriptor slots after the
+heap's fence completes. A draw with no bound textures also sets its own
+descriptor table. `WorldShaderTest` fills the rotating heaps with a known
+texture and verifies that a sparse table and a fully empty draw both
+read zero for an unbound 2D texture. The test deliberately keeps the
+source alive so an old descriptor can be detected without a GPU fault.
+
+In the configured Windows developer shell with the D3D12 debug layer installed,
+run the following from the repository root.
+
+```powershell
+cmake --build build/clang-x64 --target ResizeTest
+.\build\clang-x64\bin\ResizeTest.exe
+.\build\clang-x64\bin\ResizeTest.exe --gpu
+```
+
+The hidden window uses the game renderer on WARP or the hardware GPU.
+Each run checks invalid sizes and 24 transitions between 3440×1440 and
+1920×1080. It covers classic rendering, modern rendering with AA off,
+FXAA and SMAA, including consecutive switches and a skipped Present.
+The test checks surface sizes, actual submitted dimensions, device status
+and validation errors. It requires no account. Separately, check the
+resolution menu in the world, camera framing, UI layout and logout.
+
+For the in-world regression, start with a 3440×1440 desktop and client,
+then run `Client\Merit-grafiku-4.11.cmd resize`. Log in at a safe outdoor
+spot and leave the game in the foreground with the player visible. The test
+requests four changes through the game's resolution command. It starts at
+3440×1440 with SMAA, visits 1920×1080 and 3440×1440 with FXAA, then
+1920×1080 and 3440×1440 with SMAA. The saved AA setting resumes afterward.
+The test skips saving the temporary dimensions even on an early exit.
+
+Check `.runtime/graphics/resize4111-*-bgfx.txt` for four successful
+`ResizeBuffers1` results and a final `ResizeCheck step=4` line ending in
+`PASS`. Each step requires foreground world frames with a player draw,
+matching camera, UI basis, scene and output sizes, the expected AA mode,
+and zero skipped draws or texture failures. Allow six seconds for the
+first step and three for each subsequent step. A step that cannot pass
+within 20 seconds of foreground play logs `FAIL`. The companion frames CSV
+also records invalid frames for diagnosis.
+
+For diagnosis set `TCLIENT_DRED=1` and `TCLIENT_BGFX_LOG` to a new writable
+file path before launch. The log includes the frame, sizes, fence progress
+and results of ResizeBuffers1 and GetBuffer. DRED is opt-in to keep its
+overhead out of normal play and performance measurements.
+
+### GRAFIKA 4.12 — characters, attachments and shadows
+
+The modern world pass uses animated normals for a soft outdoor fill on
+depth-writing characters. Only attached pieces get a broad sky reflection.
+Armor in the body mesh uses the body lighting. The fill fades over 12–32
+world units. Close shadow maps use cubic weights on the existing 4×4
+samples. Character AO rolls off in deep creases. No new render targets,
+texture assets or settings are required.
+
+Run `Client\Merit-grafiku-4.12.cmd` with one of these optional arguments.
+
+| Argument | Result |
+| --- | --- |
+| `baseline` | Disable both 4.12 changes |
+| `light` | Enable only the character and attachment lighting |
+| `shadows` | Enable only the near filter and actor AO adjustment |
+| `full` | Enable both changes (default) |
+| `compare` | After 12 seconds in the world, save two consecutive frames in Game/Img, baseline then full, and continue with full |
+
+For comparison, stand outdoors with a close view of the character and
+keep the camera still. Animation and particles continue between frames.
+The captures use the normal in-game screenshot path and may include UI.
+The passes CSV includes the two switches, counts of eligible body and
+attachment draws and the capture index. Avoid capture mode for timings.
+
 ## Notes
 
 - Do not add `/Gy-`: `/O2` implies `/Gy`, which `/OPT:REF` needs to drop unused functions

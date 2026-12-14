@@ -28,7 +28,7 @@ uniform vec4 u_tView[4];
 // [5] viewport min z, max z, homogeneous depth (OpenGL), depth bias
 // [6] fog mode (0 none, 1 exp, 2 exp2, 3 linear), start, end, density
 // [7] range fog, fog enable, flip y (render targets on OpenGL), shadow pass
-// [8] camera position
+// [8] camera position, outdoor lighting (0 original, 1 actor, 2 attachment)
 uniform vec4 u_tVS[9];
 // Time, root elevation, inverse height and maximum lateral movement.
 uniform vec4 u_wind;
@@ -297,6 +297,27 @@ void main()
 			}
 		}
 
+#if HAS_NORMAL
+		// Use the animated mesh normals. Keep the fill in the diffuse
+		// channel so painted details and cutout alpha survive texturing.
+		if (!shadowPass && u_tVS[8].w > 0.5 && dot(vNormal,vNormal) > 0.00001)
+		{
+			vec3 n = normalize(vNormal);
+			float nearWeight = 1.0 - smoothstep(12.0,32.0,length(vView));
+			float sky = clamp(0.5 + 0.5*n.y,0.0,1.0);
+			float edge = 1.0 - clamp(abs(dot(n,vEye)),0.0,1.0);
+			vec3 fill = mix(vec3(0.032,0.025,0.020),vec3(0.125,0.155,0.19),sky*sky);
+			fill *= 1.0 + 0.65*edge*edge;
+			// A broad sky reflection only on attached pieces. No hard
+			// specular spots on faces or on the skinned body.
+			if (u_tVS[8].w > 1.5)
+			{
+				float reflectedSky = smoothstep(0.12,0.95,reflect(-vEye,n).y);
+				fill += vec3(0.17,0.19,0.21)*reflectedSky;
+			}
+			vColor += nearWeight * fill * vMatDiffuse.xyz * clamp(1.0-vColor,0.0,1.0);
+		}
+#endif
 		v_color0 = clamp( vec4( vColor, vMatDiffuse.w), 0.0, 1.0);
 		v_color1 = clamp( vec4( vSpec, vMatSpecular.w), 0.0, 1.0);
 	}

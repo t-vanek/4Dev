@@ -22,15 +22,16 @@ int CTClientWnd::OnGM_START_4STORY()
 
 int CTClientWnd::OnGM_TOGGLE_SCREEN_MODE()
 {
+	m_MainGame.ApplyPendingResolution();
 	CSize vSCREEN = CTWindow::GetScreenSize();
 
 	// Like the window's creation: a caption when windowed at another size than the screen.
 	SetCaption( m_Device.m_option.m_bWindowedMode &&
 		m_Device.m_option.m_dwScreenX != DWORD(vSCREEN.cx) &&
 		m_Device.m_option.m_dwScreenY != DWORD(vSCREEN.cy));
-	RestoreDevice();
 
 	SetTopMost(!m_Device.m_option.m_bWindowedMode);
+	m_Device.m_vPRESENT.Windowed = m_Device.m_option.m_bWindowedMode;
 	SetFrameSize(
 		m_Device.m_option.m_dwScreenX,
 		m_Device.m_option.m_dwScreenY);

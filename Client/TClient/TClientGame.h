@@ -1486,6 +1486,8 @@ public:
 	void ChangeResolution(
 		INT nScreenX,
 		INT nScreenY );
+	void ApplyPendingResolution();
+	CSize m_pendingResolution{0, 0};
 
 	CTClientSession * RelaySession();
 	CTClientSession * GetRelaySession() { return m_pRelay; }

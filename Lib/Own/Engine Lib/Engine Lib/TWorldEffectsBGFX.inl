@@ -1,5 +1,5 @@
 // Part of CTRenderDeviceBGFX. Views are allocated in execution order:
-// light depth x2, scene, optional water snapshot, lighting, bloom, resolve, UI.
+// light depth x2, scene, optional water snapshot, lighting, bloom, optional SMAA, resolve, UI.
 		static constexpr DWORD PROGRAM_SHADOW = 0x200, PROGRAM_WATER = 0x400, PROGRAM_LANDSCAPE = 0x800;
 		static constexpr uint16_t SHADOW_SIZE[] = {0, 768, 1024, 1536};
 		static constexpr uint32_t FX_LINEAR = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
@@ -24,9 +24,20 @@
 			bgfx::ProgramHandle shade = BGFX_INVALID_HANDLE;
 			bgfx::ProgramHandle extract = BGFX_INVALID_HANDLE;
 			bgfx::ProgramHandle finish = BGFX_INVALID_HANDLE;
+			TSmaaTargets smaa;
+			bgfx::ProgramHandle detect = BGFX_INVALID_HANDLE, calculate = BGFX_INVALID_HANDLE, blend = BGFX_INVALID_HANDLE;
+			int aaOverride = -1;
+			unsigned leaves = 0, leafMips = 0;
 			bgfx::ProgramHandle copy = BGFX_INVALID_HANDLE;
 			bgfx::VertexBufferHandle triangle = BGFX_INVALID_HANDLE;
 			bgfx::UniformHandle waterSampler, sceneData, cutout;
+			bgfx::UniformHandle shadowOptions;
+			const char* shadowCheck = "full";
+			float shadowParams[4] = {};
+			bool actorLighting = true, compareActors = false;
+			unsigned actorDraws = 0, attachmentDraws = 0, captureIndex = 0;
+			DWORD compareStart = 0;
+			unsigned offscreenDraws = 0, offscreenFoliage = 0;
 			TUNIFORM wind, landscape;
 			bgfx::ShaderHandle nature = BGFX_INVALID_HANDLE;
 			bgfx::ShaderHandle natureFast = BGFX_INVALID_HANDLE;
@@ -35,6 +46,11 @@
 			float data[SceneVectors*4] = {};
 			float windStrength = 0;
 			unsigned shadowDraws = 0, waterDraws = 0, windDraws = 0, frames = 0;
+			unsigned terrainDraws = 0, detailDraws = 0, mipDraws = 0;
+			// Capture overrides never change the user's saved graphics options.
+			const char* look = "full";
+			bool matte = true, filterDetail = true, sky = true;
+			bool noBloom = false, noSheen = false, showTerrain = false;
 			FILE* stats = nullptr;
 		} m_fx;
 
@@ -45,10 +61,45 @@
 			// Programs are available for live switching. Targets remain lazy.
 			if(m_nRenderer != bgfx::RendererType::Direct3D12)
 				return;
+			if(const char* look = getenv("TCLIENT_LOOK"))
+			{
+				for(const char* mode : {"baseline", "nobloom", "nosheen", "terrain", "filter", "sky", "mask"})
+					if(!strcmp(look,mode))
+					{
+						fx.look = mode;
+						fx.noBloom = !strcmp(mode,"nobloom");
+						fx.noSheen = !strcmp(mode,"nosheen");
+						fx.showTerrain = !strcmp(mode,"mask");
+						fx.matte = fx.showTerrain || !strcmp(mode,"terrain");
+						fx.filterDetail = !strcmp(mode,"filter");
+						fx.sky = !strcmp(mode,"sky");
+						break;
+					}
+			}
+			if(const char* check = getenv("TCLIENT_SHADOW_CHECK"))
+				for(const char* mode : {"baseline","selection","nocontact","noactorao"})
+					if(!strcmp(check,mode)) fx.shadowCheck = mode;
+			fx.shadowParams[0] = !strcmp(fx.shadowCheck,"baseline") || !strcmp(fx.shadowCheck,"selection");
+			fx.shadowParams[1] = !strcmp(fx.shadowCheck,"noactorao");
+			contactShadows = strcmp(fx.shadowCheck,"nocontact") != 0;
+			const char* actors = getenv("TCLIENT_ACTOR_CHECK");
+			fx.actorLighting = !actors || (strcmp(actors,"baseline") && strcmp(actors,"shadows"));
+			fx.shadowParams[2] = !actors || (strcmp(actors,"baseline") && strcmp(actors,"light"));
+			fx.compareActors = actors && !strcmp(actors,"compare");
+			if(const char* mode = getenv("TCLIENT_AA_CHECK"))
+			{
+				stabilizeLod = strcmp(mode,"baseline") != 0;
+				if(!stabilizeLod || !strcmp(mode,"fxaa")) fx.aaOverride = 1;
+				if(!strcmp(mode,"smaa")) fx.aaOverride = 2;
+				if(!strcmp(mode,"off")) fx.aaOverride = 0;
+			}
+			if(const char* log = getenv("TCLIENT_LOD_LOG"))
+				if(*log) lodLog = TFileOpen(log,"wx");
+			if(lodLog) fprintf(lodLog,"frame,instance_mesh,file,position,distance,scale,prev_raw,raw,prev_shown,shown,shadow_only\n");
 			const char* path = getenv("TCLIENT_FX_LOG");
 			if(path && *path)
 				fx.stats = TFileOpen(path,"wx");
-			if(fx.stats) fprintf(fx.stats,"frame,width,height,shadow_draws,water_draws,wind_draws,views,ridge_draws,exterior,outdoor_fog_draws,actor_casters,wind_casters\n");
+			if(fx.stats) fprintf(fx.stats,"frame,width,height,shadow_draws,water_draws,wind_draws,views,ridge_draws,exterior,outdoor_fog_draws,actor_casters,wind_casters,look,terrain_draws,detail_draws,mip_draws,profile,exposure,bloom,shadow_check,shadow_size,offscreen_draws,offscreen_foliage,aa,stable_lod,foliage_draws,foliage_mips,actor_light,refined_shadows,actor_draws,attachment_draws,capture\n");
 			const auto* caps = bgfx::getCaps();
 			if(caps->limits.maxTextureSize < SHADOW_SIZE[3] || caps->limits.maxTextureSamplers < 5 ||
 				!bgfx::isTextureValid(0,false,1,bgfx::TextureFormat::RGBA16F,BGFX_TEXTURE_RT) ||
@@ -58,6 +109,7 @@
 			m_vUNIFORM.push_back(fx.waterSampler);
 			fx.sceneData = CreateUniform("u_scene",Effects::SceneVectors);
 			fx.cutout = CreateUniform("u_cutout",1);
+			fx.shadowOptions = CreateUniform("u_shadowOptions",1);
 			fx.landscape.m_hUniform = CreateUniform("u_landscape",3);
 			fx.nature = CreateShader(g_nature_fs);
 			fx.natureFast = CreateShader(g_nature_fast_fs);
@@ -67,6 +119,9 @@
 			fx.shade = bgfx::createProgram(vs,CreateShader(g_shade_fs));
 			fx.extract = bgfx::createProgram(vs,CreateShader(g_bloom_fs));
 			fx.finish = bgfx::createProgram(vs,CreateShader(g_finish_fs));
+			fx.detect = bgfx::createProgram(vs,CreateShader(g_smaa_edges_fs));
+			fx.calculate = bgfx::createProgram(vs,CreateShader(g_smaa_weights_fs));
+			fx.blend = bgfx::createProgram(vs,CreateShader(g_smaa_finish_fs));
 			fx.copy = bgfx::createProgram(vs,CreateShader(g_copy_fs));
 			static const float verts[] = {-1,-1, 3,-1, -1,3};
 			bgfx::VertexLayout layout;
@@ -78,23 +133,33 @@
 				WorldEffectsBackend() = this;
 		}
 
-		void ReleaseTargets() override
+		static void ReleaseTarget(bgfx::FrameBufferHandle& h)
+		{
+			if(bgfx::isValid(h)) bgfx::destroy(h);
+			h = BGFX_INVALID_HANDLE;
+		}
+
+		void ReleaseScreenTargets()
 		{
 			auto& fx = m_fx;
 			fx.active = casters = water = false;
-			auto release = [](bgfx::FrameBufferHandle& h) {
-				if(bgfx::isValid(h)) bgfx::destroy(h);
-				h = BGFX_INVALID_HANDLE;
-			};
-			release(fx.scene);
-			release(fx.snapshot);
-			release(fx.lit);
-			release(fx.bloom);
+			ReleaseTarget(fx.scene);
+			ReleaseTarget(fx.snapshot);
+			ReleaseTarget(fx.lit);
+			fx.smaa.Release();
+			ReleaseTarget(fx.bloom);
+			fx.w = fx.h = 0;
+		}
+
+		void ReleaseTargets() override
+		{
+			ReleaseScreenTargets();
+			auto& fx = m_fx;
 			for(auto& pair : fx.shadows)
 				for(auto& map : pair.maps)
-					release(map);
+					ReleaseTarget(map);
 			fx.shadowLevel = 0;
-			fx.w = fx.h = fx.shadowSize = 0;
+			fx.shadowSize = 0;
 		}
 
 		void ShutdownEffects()
@@ -103,7 +168,8 @@
 			ReleaseTargets();
 			auto& fx = m_fx;
 			if(fx.stats) fclose(fx.stats);
-			for(auto h : {fx.shade,fx.extract,fx.finish,fx.copy})
+			if(lodLog) fclose(lodLog);
+			for(auto h : {fx.shade,fx.extract,fx.finish,fx.copy,fx.detect,fx.calculate,fx.blend})
 				if(bgfx::isValid(h)) bgfx::destroy(h);
 			if(bgfx::isValid(fx.triangle)) bgfx::destroy(fx.triangle);
 		}
@@ -128,7 +194,7 @@
 			if(w<4 || h<4 || w>limit || h>limit) return false;
 			if(fx.w != w || fx.h != h)
 			{
-				ReleaseTargets();
+				ReleaseScreenTargets();
 				fx.w = uint16_t(w);
 				fx.h = uint16_t(h);
 				fx.scene = SceneTarget(fx.w,fx.h);
@@ -166,11 +232,31 @@
 			rotation._41 = rotation._42 = rotation._43 = 0.0f;
 			const D3DXMATRIX vp = rotation * projection;
 			D3DXMATRIX inv;
-			if(m_pRTARGET != m_pBACKBUF || m_nView + 20 >= MAX_VIEWS ||
+			if(m_pRTARGET != m_pBACKBUF || m_nView + 22 >= MAX_VIEWS ||
 				!D3DXMatrixInverse(&inv,nullptr,&vp) || !EnsureTargets())
 				return false;
 			auto& fx = m_fx;
 			fx.actorCasters = fx.foliageCasters = 0;
+			fx.actorDraws = fx.attachmentDraws = 0;
+			captureActorFrame = false;
+			if(fx.compareActors && fx.captureIndex < 2)
+			{
+				if(!visualFrame) fx.compareStart = GetTickCount();
+				if(GetTickCount()-fx.compareStart >= 12000)
+				{
+					// Two consecutive world frames, then keep the new look.
+					fx.actorLighting = fx.captureIndex != 0;
+					fx.shadowParams[2] = float(fx.captureIndex);
+					captureActorFrame = true;
+					++fx.captureIndex;
+				}
+			}
+			fx.offscreenDraws = fx.offscreenFoliage = 0;
+			shadowOnly = false;
+			++visualFrame;
+			fx.leaves = fx.leafMips = 0;
+			fx.terrainDraws = fx.detailDraws = fx.mipDraws = 0;
+			terrain = terrainDetail = false;
 			fx.outdoorFogDraws = fx.ridgeDraws = fx.shadowDraws = fx.windDraws = fx.waterDraws = 0;
 			exterior = distant = false;
 			fogColor = 0;
@@ -192,10 +278,19 @@
 			static constexpr float aoSamples[] = {0, 4, 7, 10};
 			static constexpr float reflectionSteps[] = {0, 8, 16};
 			static constexpr float wind[] = {0, 0.55f, 1.0f, 1.5f};
+			unsigned aa = fx.aaOverride < 0 ? quality.aa : unsigned(fx.aaOverride);
+			if(TAaBenchmark::Requested()) aa = AaBenchmark().Resolve(aa);
+			if(TResizeCheck::Requested() && !ResizeCheck().done) aa = ResizeCheck().AA();
+			if(aa == 2 && (!bgfx::isValid(fx.detect) || !bgfx::isValid(fx.calculate) ||
+				!bgfx::isValid(fx.blend) || !fx.smaa.Prepare(fx.w,fx.h))) aa = 1;
+			if(TAaBenchmark::Requested()) AaBenchmark().actual = aa;
 			SetVec4(fx.data+76, quality.shadows ? 1.0f : 0.0f, aoSamples[quality.occlusion],
-				quality.bloom * 0.01f, float(quality.fxaa));
-			SetVec4(fx.data+80, reflectionSteps[quality.water], options.exposure * 0.01f, float(quality.distance), 0);
+				fx.noBloom ? 0.0f : quality.bloom * 0.01f, float(aa));
+			const float terrainSheen = fx.showTerrain ? -2.0f : fx.noSheen ? -1.0f : fx.matte ? 0.25f : 1.0f;
+			SetVec4(fx.data+80, reflectionSteps[quality.water], options.exposure * 0.01f, float(quality.distance), terrainSheen);
 			fx.windStrength = wind[quality.wind];
+			offscreenShadows = fx.shadowSize && strcmp(fx.shadowCheck,"baseline") != 0;
+			if(offscreenShadows) nearShadow.Set(fx.data+52,fx.data+56,fx.data+60);
 
 			// Two concentric camera splits. Snap the light-space center to the
 			// shadow texel grid so small camera translations do not crawl.
@@ -232,6 +327,18 @@
 			return true;
 		}
 
+		void EndShadowOnly() override
+		{
+			shadowOnly = false;
+			plantHeight = 0;
+			// Uniform commands from these meshes run in the earlier light view.
+			// The next scene draw must restore all cached vertex inputs.
+			for(auto* u : {&m_vWORLDU,&m_vVIEWU,&m_vVIEWPROJU,&m_vVSU,&m_vTEXXFORMU,
+				&m_vMATERIALU,&m_vLIGHTSU,&m_fx.wind})
+				u->m_vSENT.clear();
+			m_bWorldDirty = m_bCameraDirty = m_bTexDirty = m_bLightsDirty = TRUE;
+		}
+
 		void SubmitCascades(DWORD shader, uint64_t state, const float* wind, bool cutout, bool actor)
 		{
 			auto& fx = m_fx;
@@ -261,19 +368,22 @@
 			bgfx::setUniform(m_vTEXXFORMU.m_hUniform,m_vTEXXFORMU.m_vSENT.data(),16);
 			bgfx::setUniform(fx.wind.m_hUniform,wind);
 			bgfx::setUniform(fx.cutout,alpha);
-			for(int i=0; i<2; ++i)
+			const int count = shadowOnly ? 1 : 2;
+			for(int i=0; i<count; ++i)
 			{
 				bgfx::setUniform(m_vVIEWPROJU.m_hUniform,fx.data+16+i*16,4);
 				bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS | (state & BGFX_STATE_PT_MASK));
-				bgfx::submit(fx.shadowView[i],program,0,i ? BGFX_DISCARD_ALL : BGFX_DISCARD_NONE);
+				bgfx::submit(fx.shadowView[i],program,0,i+1 == count ? BGFX_DISCARD_ALL : BGFX_DISCARD_NONE);
 				++fx.shadowDraws;
+				if(shadowOnly) ++fx.offscreenDraws;
 			}
 		}
 
-		void ScreenPass(bgfx::FrameBufferHandle target, bgfx::ProgramHandle program, uint16_t w, uint16_t h)
+		void ScreenPass(bgfx::FrameBufferHandle target, bgfx::ProgramHandle program, uint16_t w, uint16_t h, bool clear = false)
 		{
 			const D3DVIEWPORT9 rect = {0,0,w,h,0,1};
 			const auto id = OpenView(rect,FALSE,target);
+			if(clear) bgfx::setViewClear(id,BGFX_CLEAR_COLOR,0);
 			bgfx::setVertexBuffer(0,m_fx.triangle);
 			bgfx::setUniform(m_fx.sceneData,m_fx.data,Effects::SceneVectors);
 			bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
@@ -315,6 +425,7 @@
 			fx.data[51] = snapshot ? 2.0f : 1.0f;
 			SetLandscape(0.0f);
 			BindScene();
+			bgfx::setUniform(fx.shadowOptions,fx.shadowParams);
 			for(int i=0; i<2; ++i)
 				bgfx::setTexture(uint8_t(i+2),m_hSAMPLER[i+2],fx.shadowSize ?
 					bgfx::getTexture(fx.shadows[fx.shadowLevel].maps[i]) : bgfx::getTexture(fx.scene,1),FX_POINT);
@@ -353,14 +464,24 @@
 				bgfx::setTexture(0,m_hSAMPLER[0],bgfx::getTexture(fx.lit),FX_LINEAR);
 				ScreenPass(fx.bloom,fx.extract,fx.w/4,fx.h/4);
 			}
+			const bool smaa = fx.data[79] == 2;
+			if(smaa)
+				fx.smaa.Filter(bgfx::getTexture(fx.lit),m_hSAMPLER,fx.detect,fx.calculate,
+					[&](auto target,auto program,bool clear) { ScreenPass(target,program,fx.w,fx.h,clear); });
 			bgfx::setTexture(0,m_hSAMPLER[0],bgfx::getTexture(fx.lit),FX_LINEAR);
 			bgfx::setTexture(1,m_hSAMPLER[1],bgfx::getTexture(fx.bloom),FX_LINEAR);
-			ScreenPass(BGFX_INVALID_HANDLE,fx.finish,fx.w,fx.h);
-			if(fx.stats && (++fx.frames == 1 || fx.frames%120 == 0))
+			ScreenPass(BGFX_INVALID_HANDLE,smaa ? fx.blend : fx.finish,fx.w,fx.h);
+			if(fx.stats && (++fx.frames == 1 || fx.frames%120 == 0 || captureActorFrame))
 			{
-				fprintf(fx.stats,"%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",fx.frames,unsigned(fx.w),unsigned(fx.h),
+				fprintf(fx.stats,"%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%s,%u,%u,%u,%u,%u,%.0f,%s,%u,%u,%u,%.0f,%u,%u,%u,%u,%.0f,%u,%u,%u\n",fx.frames,unsigned(fx.w),unsigned(fx.h),
 					fx.shadowDraws,fx.waterDraws,fx.windDraws,unsigned(m_nView+1),fx.ridgeDraws,unsigned(exterior),fx.outdoorFogDraws,
-					fx.actorCasters,fx.foliageCasters);
+					fx.actorCasters,fx.foliageCasters,fx.look,fx.terrainDraws,fx.detailDraws,fx.mipDraws,
+					GraphicsOptions().profile,GraphicsOptions().exposure,fx.data[78]*100.0f,
+					fx.shadowCheck,unsigned(fx.shadowSize),fx.offscreenDraws,fx.offscreenFoliage,
+					fx.data[79],unsigned(stabilizeLod),fx.leaves,fx.leafMips,
+					unsigned(fx.actorLighting),fx.shadowParams[2],fx.actorDraws,fx.attachmentDraws,
+					captureActorFrame ? fx.captureIndex : 0u);
+				if(lodLog) fflush(lodLog);
 				fflush(fx.stats);
 			}
 		}

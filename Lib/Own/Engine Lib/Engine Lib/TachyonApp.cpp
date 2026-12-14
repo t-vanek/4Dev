@@ -4,6 +4,8 @@
 
 #include "StdAfx.h"
 #include "GameConfig.h"
+#include "TAaBenchmark.h"
+#include "TResizeCheck.h"
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -212,6 +214,12 @@ void CTachyonApp::LoadStdProfileSettings()
 		m_pTachyonWnd->m_Device.m_option.m_dwScreenY = CTWindow::GetScreenSize().cy;
 	}
 
+	// Keep the swap chain at one size for the entire diagnostic process.
+	if(TAaBenchmark::Requested())
+	{
+		m_pTachyonWnd->m_Device.m_option.m_dwScreenX = TAaBenchmark::FullHD() ? 1920 : 3440;
+		m_pTachyonWnd->m_Device.m_option.m_dwScreenY = TAaBenchmark::FullHD() ? 1080 : 1440;
+	}
 }
 
 void CTachyonApp::SaveStdProfileSettings()
@@ -236,15 +244,18 @@ void CTachyonApp::SaveStdProfileSettings()
 		_T("PresentationInterval"),
 		m_pTachyonWnd->m_Device.m_option.m_dwPresentationInterval);
 
-	WriteProfileInt(
-		_T("Settings"),
-		_T("ScreenX"),
-		m_pTachyonWnd->m_Device.m_option.m_dwScreenX);
+	if(!TAaBenchmark::Requested() && !TResizeCheck::Requested())
+	{
+		WriteProfileInt(
+			_T("Settings"),
+			_T("ScreenX"),
+			m_pTachyonWnd->m_Device.m_option.m_dwScreenX);
 
-	WriteProfileInt(
-		_T("Settings"),
-		_T("ScreenY"),
-		m_pTachyonWnd->m_Device.m_option.m_dwScreenY);
+		WriteProfileInt(
+			_T("Settings"),
+			_T("ScreenY"),
+			m_pTachyonWnd->m_Device.m_option.m_dwScreenY);
+	}
 
 	WriteProfileInt(
 		_T("Settings"),

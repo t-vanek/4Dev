@@ -1,4 +1,5 @@
 #pragma once
+#include "TVisualLod.h"
 
 struct tagOBJINST
 {
@@ -246,6 +247,11 @@ public:
 	BYTE m_bSelAlpha;
 	BYTE m_bSFX;
 	BYTE m_bLOD;
+
+private:
+	std::vector<TVisualLod> m_visualLod;
+	int VisualLevel(CTachyonMesh* mesh, float distance);
+public:
 	int m_nKeyBase;
 	BYTE m_bBlend;
 
